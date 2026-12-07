@@ -13,7 +13,7 @@ let refreshFailedTransiently = false;
 // 여러 탭이 같은 Refresh 쿠키로 동시에 재발급하면 서버가 하나만 교체한다. 브라우저 잠금(Web Locks)으로
 // 탭끼리 한 번에 하나씩 보내, 뒤 탭은 앞 탭이 받은 최신 쿠키로 재발급하게 한다 (#11). 잠금이 없는 브라우저는 바로 보낸다.
 const REFRESH_LOCK = 'nimn-auth-refresh';
-// 잠금을 쥔 탭의 요청이 멈추면 모든 탭의 재발급이 기다린다. 시간 제한을 둬 일시 장애로 처리한다.
+// 잠금을 쥔 탭의 요청(재발급·로그아웃)이 멈추면 모든 탭의 재발급이 기다린다. 시간 제한을 둬 잠금을 풀어 준다.
 const REFRESH_TIMEOUT_MS = 10_000;
 // ROTATED 직후에는 앞선 요청의 Set-Cookie가 아직 반영되지 않았을 수 있어 잠깐 기다렸다 다시 보낸다.
 const ROTATED_RETRY_DELAY_MS = 300;
@@ -119,7 +119,11 @@ export async function login(email, password) {
 export async function logout() {
   try {
     // 다른 탭의 재발급과 겹치지 않게 같은 잠금 안에서 보낸다. 서버는 직전 토큰으로 와도 세션을 끝낸다 (#11).
-    await withRefreshLock(() => fetch(apiUrl('/api/auth/logout'), { method: 'POST', credentials: 'include' }));
+    await withRefreshLock(() => fetch(apiUrl('/api/auth/logout'), {
+      method: 'POST',
+      credentials: 'include',
+      signal: timeoutSignal(),
+    }));
   } finally {
     startSession(null);
   }

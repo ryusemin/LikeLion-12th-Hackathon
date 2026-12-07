@@ -117,11 +117,16 @@ class RefreshTokenRotationTest {
     }
 
     @Test
-    void rotationIssuesADifferentRefreshTokenEvenWithinTheSameSecond() throws Exception {
+    void everyRotationIssuesANewJtiWithinTheSameSession() throws Exception {
+        // 같은 초에 연속으로 교체해도 토큰마다 고유 ID(jti)가 새로 생기고, 세션 ID(sid)는 유지된다.
         String first = login();
         String second = refreshCookie(refresh(first));
+        String third = refreshCookie(refresh(second));
 
-        assertThat(second).isNotEqualTo(first);
+        assertThat(List.of(claim(first, "jti"), claim(second, "jti"), claim(third, "jti")))
+                .doesNotContainNull()
+                .doesNotHaveDuplicates();
+        assertThat(claim(second, "sid")).isNotNull().isEqualTo(claim(first, "sid")).isEqualTo(claim(third, "sid"));
     }
 
     @Test
@@ -261,7 +266,15 @@ class RefreshTokenRotationTest {
                 .orElseThrow(() -> new AssertionError("no refreshToken cookie"));
     }
 
-    private static void assertStatus(MvcResult result, int status) throws Exception {
+    /** 서명은 서버가 검증하므로 여기서는 JWT payload만 읽는다. */
+    private static String claim(String jwt, String name) throws Exception {
+        String payload = new String(java.util.Base64.getUrlDecoder().decode(jwt.split("\\.")[1]),
+                java.nio.charset.StandardCharsets.UTF_8);
+        com.fasterxml.jackson.databind.JsonNode node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(payload).get(name);
+        return node == null ? null : node.asText();
+    }
+
+        private static void assertStatus(MvcResult result, int status) throws Exception {
         assertThat(result.getResponse().getStatus())
                 .as(result.getResponse().getContentAsString())
                 .isEqualTo(status);

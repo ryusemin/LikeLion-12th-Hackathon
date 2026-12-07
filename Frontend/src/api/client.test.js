@@ -160,6 +160,23 @@ test('페이지를 연 직후 세션 복원이 일시 장애로 끝나면 다음
   expect(authOf('/api/users')).toEqual([null, 'Bearer restored']);
 });
 
+test('로그아웃 요청도 시간 제한을 둬 탭 간 잠금을 무기한 잡지 않는다 (#11)', async () => {
+  const signal = { aborted: false };
+  const original = AbortSignal.timeout;
+  AbortSignal.timeout = jest.fn(() => signal);
+  try {
+    mockServer({ '/api/auth/logout': () => json(200) });
+
+    await client.logout();
+
+    const [, init] = calls.find(([url]) => url.endsWith('/api/auth/logout'));
+    expect(AbortSignal.timeout).toHaveBeenCalledWith(10_000);
+    expect(init.signal).toBe(signal);
+  } finally {
+    AbortSignal.timeout = original;
+  }
+});
+
 const deferred = () => {
   let resolve;
   const promise = new Promise((r) => { resolve = r; });
