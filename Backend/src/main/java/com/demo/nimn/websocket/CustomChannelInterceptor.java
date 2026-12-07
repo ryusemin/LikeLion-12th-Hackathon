@@ -75,21 +75,10 @@ public class CustomChannelInterceptor implements ChannelInterceptor {
         if (authorization == null || !authorization.startsWith(BEARER_PREFIX)) {
             throw reject("로그인이 필요합니다.");
         }
-        String token = authorization.substring(BEARER_PREFIX.length());
         try {
-            if (jwtUtil.isExpired(token)) {
-                throw reject("로그인이 필요합니다.");
-            }
-            String email = jwtUtil.getUsername(token);
-            // Refresh Token에는 role이 없다. 토큰 용도를 별도 값으로 구분하는 작업은 #13에서 다룬다.
-            String role = jwtUtil.getRole(token);
-            if (email == null || email.isBlank() || role == null) {
-                throw reject("로그인이 필요합니다.");
-            }
-            return email;
-        } catch (MessageDeliveryException e) {
-            throw e;
-        } catch (RuntimeException e) {
+            // HTTP 필터와 같은 검증: 서명·만료·용도를 한 번에 확인하고 Refresh Token은 받지 않는다 (#13).
+            return jwtUtil.parse(authorization.substring(BEARER_PREFIX.length()), JWTUtil.TokenCategory.ACCESS).email();
+        } catch (JWTUtil.InvalidTokenException e) {
             throw reject("로그인이 필요합니다.");
         }
     }

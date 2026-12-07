@@ -29,7 +29,8 @@ class JwtAuthorizationFilterTest {
 
     @Test
     void expiredTokenIs401WithExpiredCode() throws Exception {
-        String expired = Jwts.builder().claim("email", "a@t.invalid").claim("role", "ROLE_USER")
+        // 용도(category)가 access인 만료 토큰. 용도 값이 없는 예전 토큰은 만료가 아니라 잘못된 토큰으로 본다 (#13).
+        String expired = Jwts.builder().claim("email", "a@t.invalid").claim("role", "ROLE_USER").claim("category", "access")
                 .setExpiration(new Date(System.currentTimeMillis() - 1000))
                 .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(SECRET)), SignatureAlgorithm.HS256)
                 .compact();
@@ -38,6 +39,20 @@ class JwtAuthorizationFilterTest {
 
         assertThat(response.getStatus()).isEqualTo(401);
         assertThat(response.getContentAsString()).contains("\"code\":\"ACCESS_TOKEN_EXPIRED\"");
+    }
+
+    @Test
+    void legacyTokenWithoutCategoryIs401WithInvalidCode() throws Exception {
+        // #13 이전에 발급된 토큰은 용도 값이 없어 받지 않는다. 배포 후 사용자는 한 번 다시 로그인한다.
+        String legacy = Jwts.builder().claim("email", "a@t.invalid").claim("role", "ROLE_USER")
+                .setExpiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(SECRET)), SignatureAlgorithm.HS256)
+                .compact();
+
+        MockHttpServletResponse response = run("Bearer " + legacy);
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(response.getContentAsString()).contains("\"code\":\"INVALID_ACCESS_TOKEN\"");
     }
 
     @Test

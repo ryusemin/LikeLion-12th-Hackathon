@@ -31,13 +31,13 @@ public class AuthServiceImpl implements AuthService{
             throw new CustomException(ErrorCode.REFRESH_TOKEN_NOT_FOUND);
         }
 
-        // 1. refresh 만료 체크
-        if (jwtUtil.isExpired(refreshToken)) {
+        // 1. 서명·만료·용도 확인 (#13). 형식이 깨졌거나 Access Token이면 Redis를 건드리지 않고 401로 답한다.
+        String email;
+        try {
+            email = jwtUtil.parse(refreshToken, JWTUtil.TokenCategory.REFRESH).email();
+        } catch (JWTUtil.InvalidTokenException e) {
             throw new CustomException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
-
-        // 2. email 추출
-        String email = jwtUtil.getUsername(refreshToken);
 
         // 3. Redis에 저장된 값 조회
         String savedToken = refreshTokenService.getRefreshToken(email);
@@ -80,13 +80,13 @@ public class AuthServiceImpl implements AuthService{
             throw new CustomException(ErrorCode.REFRESH_TOKEN_NOT_FOUND);
         }
 
-        // 만료된 토큰이어도 로그아웃은 허용 가능
+        // 쿠키 삭제는 컨트롤러가 항상 한다. 여기서는 유효한 Refresh Token일 때만 그 세션을 지운다.
         String email;
         try {
-            email = jwtUtil.getUsername(refreshToken);
-        } catch (Exception e) {
-            // 토큰이 깨졌거나 만료된 경우
-            return; // 그냥 무시 (이미 로그아웃 상태)
+            email = jwtUtil.parse(refreshToken, JWTUtil.TokenCategory.REFRESH).email();
+        } catch (JWTUtil.InvalidTokenException e) {
+            // 깨졌거나 만료됐거나 다른 용도의 토큰이면 지울 세션이 없다(만료된 세션은 Redis TTL로 사라진다).
+            return;
         }
 
         // Redis 삭제

@@ -15,9 +15,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.List;
 
 public class JwtAuthorizationFilter extends OncePerRequestFilter {
+
+    private static final String BEARER_PREFIX = "Bearer ";
 
     private final JWTUtil jwtUtil;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -28,73 +29,34 @@ public class JwtAuthorizationFilter extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
-        String uri = request.getRequestURI();
-        if (isPermitted(uri)) {
-            filterChain.doFilter(request, response);
-            return;
-        }
-
-        //request에서 Authorization 헤더를 찾음
-        String token = null;
-
-        // Authorization 헤더에서 토큰 추출
+        // 공개 여부는 ApiAccessRules가 정한다. 이 필터는 Authorization 헤더가 있을 때만 Access Token을 검증한다 (#13).
+        // 공개 API라도 만료·잘못된 Bearer 헤더를 붙이면 401이다(프론트 apiFetch는 재발급 후 비로그인으로 다시 보낸다).
         String authorization = request.getHeader("Authorization");
-
-        if (authorization != null && authorization.startsWith("Bearer ")) {
-            token = authorization.substring(7);
-        }
-
-        //Authorization 헤더 검증
-        if (token == null) {
-
+        if (authorization == null || !authorization.startsWith(BEARER_PREFIX)) {
             filterChain.doFilter(request, response);
-
-            //조건이 해당되면 메소드 종료 (필수)
             return;
         }
 
         // 프론트는 401을 보고 Refresh Token으로 재발급하므로, 토큰 문제는 500이 아니라 401로 응답한다 (#4).
-        String email;
-        String role;
+        // 서명·만료·용도를 한 번에 확인하며 Refresh Token은 받지 않는다. 토큰 원문은 로그·응답에 남기지 않는다.
+        JWTUtil.TokenClaims claims;
         try {
-            if (jwtUtil.isExpired(token)) {
-                writeUnauthorized(response, ErrorCode.ACCESS_TOKEN_EXPIRED);
-                return;
-            }
-            email = jwtUtil.getUsername(token);
-            role = jwtUtil.getRole(token);
-        } catch (RuntimeException e) {
-            writeUnauthorized(response, ErrorCode.INVALID_ACCESS_TOKEN);
+            claims = jwtUtil.parse(authorization.substring(BEARER_PREFIX.length()), JWTUtil.TokenCategory.ACCESS);
+        } catch (JWTUtil.InvalidTokenException e) {
+            writeUnauthorized(response, e.isExpired() ? ErrorCode.ACCESS_TOKEN_EXPIRED : ErrorCode.INVALID_ACCESS_TOKEN);
             return;
         }
 
-        //userEntity를 생성하여 값 set
         Users userEntity = Users.builder()
-                .email(email)
-                .role(role)
+                .email(claims.email())
+                .role(claims.role())
                 .build();
-
-        //UserDetails에 회원 정보 객체 담기
         CustomUserDetails customUserDetails = new CustomUserDetails(userEntity);
-
-        //스프링 시큐리티 인증 토큰 생성
         Authentication authToken = new UsernamePasswordAuthenticationToken(customUserDetails, null, customUserDetails.getAuthorities());
-        //세션에 사용자 등록
         SecurityContextHolder.getContext().setAuthentication(authToken);
 
         filterChain.doFilter(request, response);
     }
-
-    private static final List<String> WHITELIST = List.of(
-            "/api/users/login",
-            "/api/users/logout",
-            "/api/users/isExist",
-            "/api/users/signup",
-            "/api/email",
-            "/swagger-ui",
-            "/docs",
-            "/api-docs"
-    );
 
     private void writeUnauthorized(HttpServletResponse response, ErrorCode errorCode) throws IOException {
         response.setStatus(errorCode.getStatus().value());
@@ -105,9 +67,5 @@ public class JwtAuthorizationFilter extends OncePerRequestFilter {
                 .message(errorCode.getMessage())
                 .code(errorCode.name())
                 .build());
-    }
-
-    private boolean isPermitted(String uri) {
-        return WHITELIST.stream().anyMatch(uri::startsWith);
     }
 }
