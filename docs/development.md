@@ -149,7 +149,7 @@ MySQL이 접속 가능한 상태인지 확인한 뒤 백엔드를 실행한다. 
 
 기본 테스트는 `test` 프로필의 H2를 사용하고 `nimn.env` import를 비운다. 컨텍스트 테스트의 DB 접속값은 테스트 프로퍼티로 고정해 기존 환경변수의 실제 DB를 읽지 않도록 한다. Redis 연결, 메일·결제·AI 클라이언트, 정기 알림·식단 작업은 Mockito로 대체한다.
 
-따라서 `gradlew test`에는 Docker·로컬 MySQL·Redis·실제 API 키가 필요하지 않다. 환경 설정 실패를 테스트 제외로 우회하지 않는다. H2 스키마 생성 오류는 실패로 처리하며, MySQL과 다른 예약어 `DAY`만 테스트 URL에서 비예약어로 설정한다. 이 테스트는 MySQL SQL·Redis 동작이나 다중 서버의 동시성을 보장하지 않는다.
+따라서 `gradlew test`에는 로컬 MySQL·Redis·실제 API 키가 필요하지 않다. 예외로 Refresh Token 교체의 원자성을 확인하는 `RefreshTokenRotationTest`는 Testcontainers로 Redis 컨테이너를 띄우므로 Docker 엔진이 필요하다. Docker가 없으면 이 테스트만 건너뛰고(백엔드 Docker 이미지 빌드 안의 테스트가 이 경우다), 환경변수 `NIMN_REQUIRE_DOCKER_TESTS=true`이면 건너뛰지 않고 실패한다. JDK 17 컨테이너에서 실행할 때는 `-v /var/run/docker.sock:/var/run/docker.sock -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`을 함께 준다. 환경 설정 실패를 테스트 제외로 우회하지 않는다. H2 스키마 생성 오류는 실패로 처리하며, MySQL과 다른 예약어 `DAY`만 테스트 URL에서 비예약어로 설정한다. H2 기반 테스트는 MySQL SQL 동작이나 다중 서버의 동시성을 보장하지 않는다. Redis 동작은 `RefreshTokenRotationTest`만 실제 Redis로 확인한다. `scripts/verify.sh`·`verify.ps1`은 `NIMN_REQUIRE_DOCKER_TESTS`를 설정하지 않으므로, Docker가 꺼져 있으면 이 8개를 건너뛴 채 통과할 수 있다. 인증·Refresh Token 변경을 검증할 때는 Docker를 켜고 실행하고 결과의 skipped 수를 확인한다.
 
 ## 5. 프론트엔드 준비·검증 명령
 

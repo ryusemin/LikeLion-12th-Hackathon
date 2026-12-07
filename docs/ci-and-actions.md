@@ -9,7 +9,7 @@
 | Backend verification | Ubuntu · JDK 17 | `bash ./gradlew test bootJar --no-daemon --console=plain` |
 | Frontend verification | Ubuntu · `.nvmrc`의 Node 24 | `npm ci` → `npm run lint` → `npm run test:ci` → `npm run build` |
 
-- 테스트에는 운영 비밀값이나 Docker 서비스를 주입하지 않는다. 백엔드는 앞 단계에서 만든 H2·Mockito 구성을 사용한다.
+- 테스트에는 운영 비밀값이나 Docker 서비스를 주입하지 않는다. 백엔드는 앞 단계에서 만든 H2·Mockito 구성을 사용한다. 예외로 `RefreshTokenRotationTest`는 러너의 Docker로 Redis 컨테이너(Testcontainers)를 띄우며, `NIMN_REQUIRE_DOCKER_TESTS=true`라 Docker가 없으면 건너뛰지 않고 실패한다(#11).
 - 토큰 권한은 `contents: read`이며, checkout 자격증명은 작업 디렉터리에 남기지 않는다.
 - 같은 PR·브랜치의 새 실행이 시작되면 이전 CI 실행을 취소한다. 작업 제한 시간은 각각 20분이다.
 - 백엔드 테스트 보고서·XML은 실패 시에도 가능한 범위에서 `backend-test-reports` 아티팩트로 올리고 7일간 보관한다.

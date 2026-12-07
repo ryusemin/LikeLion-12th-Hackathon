@@ -68,10 +68,12 @@ public class AuthController {
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "엑세스 토큰 재발급", description = "쿠키의 리프레시 토큰으로 엑세스 토큰 재발급")
+    @Operation(summary = "엑세스 토큰 재발급", description = "쿠키의 리프레시 토큰으로 엑세스 토큰을 재발급하고 리프레시 토큰을 교체한다. "
+            + "로그인마다 별도 세션이며, 같은 세션의 동시 재발급은 하나만 교체된다 (#11).")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "성공"),
-            @ApiResponse(responseCode = "401", description = "인증 실패", content = @Content()),
+            @ApiResponse(responseCode = "200", description = "성공. 새 리프레시 토큰은 쿠키로 교체된다."),
+            @ApiResponse(responseCode = "401", description = "REFRESH_TOKEN_ROTATED: 다른 요청이 방금 교체함(세션 유지, 최신 쿠키로 다시 요청). "
+                    + "INVALID_REFRESH_TOKEN: 만료·위조·재사용·세션 없음(다시 로그인). REFRESH_TOKEN_NOT_FOUND: 쿠키 없음.", content = @Content()),
             @ApiResponse(responseCode = "403", description = "로그인 실패", content = @Content()),
             @ApiResponse(responseCode = "500", description = "서버 오류", content = @Content())
     })

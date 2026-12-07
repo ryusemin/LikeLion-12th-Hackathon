@@ -7,6 +7,8 @@ public enum ErrorCode {
     // 🔐 Auth 관련
     REFRESH_TOKEN_NOT_FOUND(HttpStatus.UNAUTHORIZED, "Refresh token 없음"),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 refresh token"),
+    // 다른 탭·요청이 방금 같은 Refresh Token으로 재발급했다. 세션은 유지되며 최신 쿠키로 다시 요청하면 된다 (#11).
+    REFRESH_TOKEN_ROTATED(HttpStatus.UNAUTHORIZED, "다른 요청이 먼저 재발급했습니다. 다시 시도해주세요."),
     ACCESS_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "Access token 만료"),
     INVALID_ACCESS_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 access token"),
     AUTHENTICATION_REQUIRED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),

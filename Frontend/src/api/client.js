@@ -10,26 +10,64 @@ let session = 0;
 // 마지막 재발급이 일시 장애(5xx·네트워크)로 실패했는지. 로그인 세션이 없는 것(401 등)과 구분한다.
 let refreshFailedTransiently = false;
 
+// 여러 탭이 같은 Refresh 쿠키로 동시에 재발급하면 서버가 하나만 교체한다. 브라우저 잠금(Web Locks)으로
+// 탭끼리 한 번에 하나씩 보내, 뒤 탭은 앞 탭이 받은 최신 쿠키로 재발급하게 한다 (#11). 잠금이 없는 브라우저는 바로 보낸다.
+const REFRESH_LOCK = 'nimn-auth-refresh';
+// 잠금을 쥔 탭의 요청(재발급·로그아웃)이 멈추면 모든 탭의 재발급이 기다린다. 시간 제한을 둬 잠금을 풀어 준다.
+const REFRESH_TIMEOUT_MS = 10_000;
+// ROTATED 직후에는 앞선 요청의 Set-Cookie가 아직 반영되지 않았을 수 있어 잠깐 기다렸다 다시 보낸다.
+const ROTATED_RETRY_DELAY_MS = 300;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function timeoutSignal() {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(REFRESH_TIMEOUT_MS)
+    : undefined;
+}
+
+function withRefreshLock(task) {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  return locks && typeof locks.request === 'function' ? locks.request(REFRESH_LOCK, task) : task();
+}
+
+async function requestRefresh() {
+  // 다른 탭·요청이 방금 교체했다는 응답(REFRESH_TOKEN_ROTATED)이면 세션은 살아 있다. 최신 쿠키로 한 번 더 보낸다.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt > 0) await wait(ROTATED_RETRY_DELAY_MS);
+    const response = await fetch(apiUrl('/api/auth/refresh'), {
+      method: 'POST',
+      credentials: 'include',
+      signal: timeoutSignal(),
+    });
+    if (response.ok) return { token: (await response.json()).accessToken || null, transient: false };
+    const body = await response.json().catch(() => ({}));
+    if (body.code !== 'REFRESH_TOKEN_ROTATED') return { token: null, transient: response.status >= 500 };
+  }
+  // 다시 보내도 교체 경합이면 세션이 끊긴 것은 아니므로 일시 장애처럼 다룬다.
+  return { token: null, transient: true };
+}
+
 function refreshAccessToken() {
-  // 서버가 refresh마다 Refresh Token을 교체하므로, 동시에 여러 번 호출하면 재사용으로 판단돼 세션이 끊긴다.
+  // 같은 탭 안의 동시 재발급은 하나로 합친다. 탭끼리는 withRefreshLock으로 순서를 맞춘다.
   if (!refreshPromise) {
     const startedSession = session;
-    let transient = false;
-    const promise = fetch(apiUrl('/api/auth/refresh'), { method: 'POST', credentials: 'include' })
-      .then(async (response) => {
-        transient = response.status >= 500;
-        return response.ok ? (await response.json()).accessToken || null : null;
-      })
-      .catch(() => {
-        transient = true;
-        return null;
-      })
-      .then((token) => {
-        if (startedSession === session) {
+    const promise = withRefreshLock(() => requestRefresh().catch(() => ({ token: null, transient: true })))
+      .then(({ token, transient }) => {
+        if (startedSession !== session) return accessToken;
+        if (token) {
           accessToken = token;
-          refreshFailedTransiently = !token && transient;
+          refreshFailedTransiently = false;
+        } else if (transient) {
+          // 일시 장애(5xx·네트워크)는 로그아웃이 아니다. 토큰을 지우지 않아 다음 요청에서 다시 재발급을 시도한다.
+          refreshFailedTransiently = true;
+          // 페이지를 연 직후의 세션 복원이 일시 장애로 끝났다면 다음 요청에서 복원을 다시 시도한다.
+          if (!accessToken) restorePromise = null;
+        } else {
+          accessToken = null;
+          refreshFailedTransiently = false;
         }
-        return accessToken;
+        return token;
       })
       .finally(() => {
         if (refreshPromise === promise) refreshPromise = null;
@@ -58,7 +96,8 @@ export async function apiFetch(path, options = {}) {
   if (response.status !== 401 || !sentToken) return response;
 
   // 다른 요청이 이미 재발급했으면 그 토큰을 쓰고, 아니면 재발급한다. 재시도는 한 번뿐이다.
-  // 재발급에 실패하면 비로그인 요청으로 다시 보낸다. 공개 API는 손님 응답을 받는다.
+  // 재발급에 실패하면 이 요청만 비로그인으로 다시 보낸다. 공개 API는 손님 응답을 받는다.
+  // 일시 장애였다면 토큰은 남아 있어, 다음 요청이 다시 401을 받고 재발급을 시도한다.
   const nextToken = accessToken !== sentToken ? accessToken : await refreshAccessToken();
   return send(path, options, nextToken);
 }
@@ -79,7 +118,12 @@ export async function login(email, password) {
 
 export async function logout() {
   try {
-    await fetch(apiUrl('/api/auth/logout'), { method: 'POST', credentials: 'include' });
+    // 다른 탭의 재발급과 겹치지 않게 같은 잠금 안에서 보낸다. 서버는 직전 토큰으로 와도 세션을 끝낸다 (#11).
+    await withRefreshLock(() => fetch(apiUrl('/api/auth/logout'), {
+      method: 'POST',
+      credentials: 'include',
+      signal: timeoutSignal(),
+    }));
   } finally {
     startSession(null);
   }

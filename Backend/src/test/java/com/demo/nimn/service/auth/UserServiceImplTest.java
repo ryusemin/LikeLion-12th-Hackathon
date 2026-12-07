@@ -72,7 +72,7 @@ class UserServiceImplTest {
         verify(emailVerificationService).consumeProof("proof", EMAIL, PASSWORD_RESET);
         assertThat(result.getPassword()).isNull();
         assertThat(encoder.matches("new-password", user.getPassword())).isTrue();
-        verify(refreshTokenService).deleteRefreshToken(EMAIL);
+        verify(refreshTokenService).revokeAllSessions(EMAIL);
     }
 
     @Test

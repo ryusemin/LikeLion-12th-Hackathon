@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 
 import java.security.Key;
 import java.util.Date;
+import java.util.UUID;
 
 /**
  * JWT 발급과 검증 (#13).
@@ -24,6 +25,7 @@ public class JWTUtil {
     private static final String EMAIL = "email";
     private static final String ROLE = "role";
     private static final String CATEGORY = "category";
+    private static final String SESSION_ID = "sid";
     private static final long ACCESS_EXPIRES_MS = 60 * 60 * 1000L; // 1시간
     private static final long REFRESH_EXPIRES_MS = 7 * 24 * 60 * 60 * 1000L; // 7일
 
@@ -44,8 +46,11 @@ public class JWTUtil {
         }
     }
 
-    /** 검증을 통과한 토큰의 내용. Refresh 토큰의 role은 null이다. */
-    public record TokenClaims(String email, String role) {
+    /**
+     * 검증을 통과한 토큰의 내용. Refresh 토큰의 role은 null이고, Access 토큰의 sid는 null이다.
+     * jti는 토큰마다 새로 만드는 고유 ID, sid는 로그인 세션 ID로 Refresh Token 교체 동안 유지된다 (#11).
+     */
+    public record TokenClaims(String email, String role, String sid, String jti) {
     }
 
     /** 토큰을 쓸 수 없을 때 던진다. 만료 여부만 구분하고, 원인·토큰 원문은 담지 않는다. */
@@ -71,12 +76,16 @@ public class JWTUtil {
             Claims claims = Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token).getBody();
             String email = claims.get(EMAIL, String.class);
             String role = claims.get(ROLE, String.class);
+            String sid = claims.get(SESSION_ID, String.class);
+            String jti = claims.getId();
             if (!expected.claim.equals(claims.get(CATEGORY, String.class))
-                    || email == null || email.isBlank()
-                    || (expected == TokenCategory.ACCESS && (role == null || role.isBlank()))) {
+                    || isBlank(email)
+                    || (expected == TokenCategory.ACCESS && isBlank(role))
+                    // 세션 ID·고유 ID가 없는 예전 Refresh Token은 교체 대상을 정할 수 없어 받지 않는다 (#11).
+                    || (expected == TokenCategory.REFRESH && (isBlank(sid) || isBlank(jti)))) {
                 throw new InvalidTokenException(false);
             }
-            return new TokenClaims(email, role);
+            return new TokenClaims(email, role, sid, jti);
         } catch (ExpiredJwtException e) {
             // jjwt는 서명을 먼저 검증하므로 여기 claims는 우리 키로 서명된 값이다.
             // 다른 용도(또는 용도 없음)의 토큰이면 만료가 아니라 잘못된 토큰으로 본다.
@@ -94,20 +103,27 @@ public class JWTUtil {
         claims.put(EMAIL, email);
         claims.put(ROLE, role);
         claims.put(CATEGORY, TokenCategory.ACCESS.claim);
-        return sign(claims, ACCESS_EXPIRES_MS);
+        return sign(claims, UUID.randomUUID().toString(), ACCESS_EXPIRES_MS);
     }
 
-    public String createRefreshJwt(String email) {
+    /** sid는 로그인 때 만든 세션 ID, jti는 이번 토큰의 고유 ID다. 같은 초에 발급해도 jti가 달라 토큰이 겹치지 않는다. */
+    public String createRefreshJwt(String email, String sid, String jti) {
         Claims claims = Jwts.claims();
         claims.put(EMAIL, email);
         claims.put(CATEGORY, TokenCategory.REFRESH.claim);
-        return sign(claims, REFRESH_EXPIRES_MS);
+        claims.put(SESSION_ID, sid);
+        return sign(claims, jti, REFRESH_EXPIRES_MS);
     }
 
-    private String sign(Claims claims, long expiresMs) {
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private String sign(Claims claims, String jti, long expiresMs) {
         long now = System.currentTimeMillis();
         return Jwts.builder()
                 .setClaims(claims)
+                .setId(jti)
                 .setIssuedAt(new Date(now))
                 .setExpiration(new Date(now + expiresMs))
                 .signWith(key, SignatureAlgorithm.HS256)

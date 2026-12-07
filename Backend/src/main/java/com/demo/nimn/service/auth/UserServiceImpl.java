@@ -175,7 +175,7 @@ public class UserServiceImpl implements UserService {
         // 새로운 비밀번호를 encode 한 이후 set
         userEntity.setPassword(bCryptPasswordEncoder.encode(passwordChangeDto.getNewPassword()));
         // 기존 로그인 세션이 새 비밀번호 이후에도 재발급되지 않게 한다.
-        refreshTokenService.deleteRefreshToken(email);
+        refreshTokenService.revokeAllSessions(email);
 
         return user;
     }
