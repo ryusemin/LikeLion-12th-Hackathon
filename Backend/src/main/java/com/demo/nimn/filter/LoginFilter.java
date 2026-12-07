@@ -1,12 +1,12 @@
 package com.demo.nimn.filter;
 
+import com.demo.nimn.config.security.RefreshTokenCookie;
 import com.demo.nimn.dto.auth.CustomUserDetails;
 import com.demo.nimn.dto.auth.UserDTO;
 import com.demo.nimn.service.auth.AuthService;
 import com.demo.nimn.service.auth.RefreshTokenService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -24,16 +24,16 @@ import java.util.Map;
 
 public class LoginFilter extends UsernamePasswordAuthenticationFilter {
 
-    //JWTUtil 주입
-    private final JWTUtil jwtUtil;
+    private final RefreshTokenCookie refreshTokenCookie;
     private final AuthenticationManager authenticationManager;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final AuthService authService;
 
-    public LoginFilter(AuthenticationManager authenticationManager, JWTUtil jwtUtil, String customLoginUrl, AuthService authService) {
+    public LoginFilter(AuthenticationManager authenticationManager, RefreshTokenCookie refreshTokenCookie,
+                       String customLoginUrl, AuthService authService) {
         this.authenticationManager = authenticationManager;
         this.authService = authService;
-        this.jwtUtil = jwtUtil;
+        this.refreshTokenCookie = refreshTokenCookie;
         setFilterProcessesUrl(customLoginUrl); // 커스텀 URL 경로 설정
     }
 
@@ -80,13 +80,8 @@ public class LoginFilter extends UsernamePasswordAuthenticationFilter {
             body.put("accessToken", accessToken);
             body.put("isSuccess", "성공");
 
-            // 클라이언트에 전달
-            Cookie cookie = new Cookie("refreshToken", refreshToken);
-            cookie.setHttpOnly(true);
-            cookie.setSecure(false);
-            cookie.setPath("/");
-            cookie.setMaxAge(7 * 24 * 60 * 60); // 7일
-            response.addCookie(cookie);
+            // Refresh Token은 HttpOnly 쿠키로만 전달한다. 속성은 재발급·로그아웃과 같다 (#13).
+            refreshTokenCookie.issue(response, refreshToken);
 
             response.setContentType("application/json");
             response.setCharacterEncoding("UTF-8");

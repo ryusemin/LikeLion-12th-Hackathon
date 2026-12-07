@@ -5,6 +5,8 @@ import com.demo.nimn.entity.auth.Users;
 import com.demo.nimn.exception.CustomException;
 import com.demo.nimn.exception.ErrorCode;
 import com.demo.nimn.filter.JWTUtil;
+
+import static com.demo.nimn.filter.JWTUtil.TokenCategory.REFRESH;
 import com.demo.nimn.repository.auth.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,7 +47,7 @@ class AuthServiceImplTest {
 
     @Test
     void expiredRefreshTokenCannotIssueTokens() {
-        when(jwtUtil.isExpired("expired-refresh")).thenReturn(true);
+        when(jwtUtil.parse("expired-refresh", REFRESH)).thenThrow(new JWTUtil.InvalidTokenException(true));
 
         assertThatThrownBy(() -> service.reissueAccessToken("expired-refresh"))
                 .isInstanceOfSatisfying(CustomException.class,
@@ -58,7 +60,7 @@ class AuthServiceImplTest {
 
     @Test
     void aRevokedRefreshTokenCannotIssueTokens() {
-        when(jwtUtil.getUsername("old-refresh")).thenReturn(EMAIL);
+        when(jwtUtil.parse("old-refresh", REFRESH)).thenReturn(new JWTUtil.TokenClaims(EMAIL, null));
         when(refreshTokenService.getRefreshToken(EMAIL)).thenReturn(null);
 
         assertThatThrownBy(() -> service.reissueAccessToken("old-refresh"))
@@ -70,7 +72,7 @@ class AuthServiceImplTest {
 
     @Test
     void aMismatchedTokenRevokesTheStoredTokenWithoutIssuingNewTokens() {
-        when(jwtUtil.getUsername("old-refresh")).thenReturn(EMAIL);
+        when(jwtUtil.parse("old-refresh", REFRESH)).thenReturn(new JWTUtil.TokenClaims(EMAIL, null));
         when(refreshTokenService.getRefreshToken(EMAIL)).thenReturn("current-refresh");
 
         assertThatThrownBy(() -> service.reissueAccessToken("old-refresh"))
@@ -85,7 +87,7 @@ class AuthServiceImplTest {
 
     @Test
     void aValidRefreshUsesCurrentDatabaseRoleAndReplacesTheStoredToken() {
-        when(jwtUtil.getUsername("old-refresh")).thenReturn(EMAIL);
+        when(jwtUtil.parse("old-refresh", REFRESH)).thenReturn(new JWTUtil.TokenClaims(EMAIL, null));
         when(refreshTokenService.getRefreshToken(EMAIL)).thenReturn("old-refresh");
         when(userRepository.findByEmail(EMAIL))
                 .thenReturn(Users.builder().email(EMAIL).role("ROLE_USER").build());
@@ -103,7 +105,7 @@ class AuthServiceImplTest {
 
     @Test
     void logoutRevokesTheStoredRefreshToken() {
-        when(jwtUtil.getUsername("old-refresh")).thenReturn(EMAIL);
+        when(jwtUtil.parse("old-refresh", REFRESH)).thenReturn(new JWTUtil.TokenClaims(EMAIL, null));
 
         service.userLogout("old-refresh");
 
@@ -112,7 +114,7 @@ class AuthServiceImplTest {
 
     @Test
     void anUnparseableLogoutTokenDoesNotDeleteAnUnrelatedSession() {
-        when(jwtUtil.getUsername("invalid-refresh")).thenThrow(new IllegalArgumentException());
+        when(jwtUtil.parse("invalid-refresh", REFRESH)).thenThrow(new JWTUtil.InvalidTokenException(false));
 
         service.userLogout("invalid-refresh");
 

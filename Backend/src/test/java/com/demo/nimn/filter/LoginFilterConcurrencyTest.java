@@ -1,5 +1,6 @@
 package com.demo.nimn.filter;
 
+import com.demo.nimn.config.security.RefreshTokenCookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -28,7 +29,7 @@ class LoginFilterConcurrencyTest {
     void concurrentLoginsAuthenticateWithTheirOwnEmailAndPassword() throws Exception {
         // Echoes the credentials it was handed, so the result shows exactly what the filter passed on.
         AuthenticationManager echo = token -> token;
-        LoginFilter filter = new LoginFilter(echo, mock(JWTUtil.class), "/api/auth/login", null);
+        LoginFilter filter = new LoginFilter(echo, mock(RefreshTokenCookie.class), "/api/auth/login", null);
 
         CyclicBarrier start = new CyclicBarrier(THREADS);
         ExecutorService pool = Executors.newFixedThreadPool(THREADS);
@@ -60,7 +61,7 @@ class LoginFilterConcurrencyTest {
 
     @Test
     void passesTheRequestCredentialsAsAnUnauthenticatedToken() {
-        Authentication result = new LoginFilter(token -> token, mock(JWTUtil.class), "/api/auth/login", null)
+        Authentication result = new LoginFilter(token -> token, mock(RefreshTokenCookie.class), "/api/auth/login", null)
                 .attemptAuthentication(login("a@t.invalid", "pw"), new MockHttpServletResponse());
 
         assertThat(result).isInstanceOf(UsernamePasswordAuthenticationToken.class);

@@ -1,5 +1,6 @@
 package com.demo.nimn.controller.auth;
 
+import com.demo.nimn.config.security.RefreshTokenCookie;
 import com.demo.nimn.dto.auth.TokenResponse;
 import com.demo.nimn.dto.auth.UserDTO;
 import com.demo.nimn.service.auth.AuthService;
@@ -29,9 +30,11 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthService authService;
+    private final RefreshTokenCookie refreshTokenCookie;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, RefreshTokenCookie refreshTokenCookie) {
         this.authService = authService;
+        this.refreshTokenCookie = refreshTokenCookie;
     }
 
     @Operation(summary = "로그인", description = "로그인에 성공하면 응답 Header에 jwt를 포함")
@@ -59,12 +62,8 @@ public class AuthController {
 
         authService.userLogout(refreshToken);
 
-        // 쿠키 삭제
-        Cookie cookie = new Cookie("refreshToken", null);
-        cookie.setMaxAge(0);
-        cookie.setPath("/");
-        cookie.setHttpOnly(true);
-        response.addCookie(cookie);
+        // 발급할 때와 같은 속성으로 쿠키를 지운다 (#13).
+        refreshTokenCookie.clear(response);
 
         return ResponseEntity.ok().build();
     }
@@ -83,13 +82,8 @@ public class AuthController {
 
         TokenResponse tokenResponse = authService.reissueAccessToken(refreshToken);
 
-        // 🔥 refresh 쿠키 갱신 (중요)
-        Cookie cookie = new Cookie("refreshToken", tokenResponse.getRefreshToken());
-        cookie.setHttpOnly(true);
-        cookie.setSecure(false); // 배포 시 true
-        cookie.setPath("/");
-        cookie.setMaxAge(7 * 24 * 60 * 60);
-        response.addCookie(cookie);
+        // 교체된 Refresh Token으로 쿠키를 갱신한다. 속성은 로그인·로그아웃과 같다 (#13).
+        refreshTokenCookie.issue(response, tokenResponse.getRefreshToken());
 
         Map<String, Object> body = new HashMap<>();
         body.put("accessToken", tokenResponse.getAccessToken());
@@ -102,7 +96,7 @@ public class AuthController {
         if (request.getCookies() == null) return null;
 
         for (Cookie cookie : request.getCookies()) {
-            if ("refreshToken".equals(cookie.getName())) {
+            if (RefreshTokenCookie.NAME.equals(cookie.getName())) {
                 return cookie.getValue();
             }
         }

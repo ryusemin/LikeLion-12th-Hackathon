@@ -1,6 +1,7 @@
 package com.demo.nimn.controller.auth;
 
 import com.demo.nimn.dto.auth.TokenResponse;
+import com.demo.nimn.config.security.RefreshTokenCookie;
 import com.demo.nimn.exception.CustomException;
 import com.demo.nimn.exception.ErrorCode;
 import com.demo.nimn.exception.GlobalExceptionHandler;
@@ -32,7 +33,7 @@ class AuthControllerTest {
     @BeforeEach
     void setUp() {
         // Test the MVC contract; Security filters are outside this test's scope.
-        mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(authService))
+        mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(authService, new RefreshTokenCookie(false)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }

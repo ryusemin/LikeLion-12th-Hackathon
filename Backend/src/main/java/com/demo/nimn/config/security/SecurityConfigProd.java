@@ -26,13 +26,16 @@ public class SecurityConfigProd {
     private final AuthenticationConfiguration authenticationConfiguration;
     private final AuthService authService;
     private final SecurityErrorHandler securityErrorHandler;
+    private final RefreshTokenCookie refreshTokenCookie;
 
     public SecurityConfigProd(AuthenticationConfiguration authenticationConfiguration, JWTUtil jwtUtil, AuthService authService,
-                              SecurityErrorHandler securityErrorHandler) {
+                              SecurityErrorHandler securityErrorHandler,
+                              RefreshTokenCookie refreshTokenCookie) {
         this.authenticationConfiguration = authenticationConfiguration;
         this.jwtUtil = jwtUtil;
         this.authService = authService;
         this.securityErrorHandler = securityErrorHandler;
+        this.refreshTokenCookie = refreshTokenCookie;
     }
 
 
@@ -42,12 +45,13 @@ public class SecurityConfigProd {
 
         LoginFilter loginFilter = new LoginFilter(
                 authenticationManager,
-                jwtUtil,
+                refreshTokenCookie,
                 "/api/auth/login",
                 authService
         );
 
-        //csrf disable
+        // CSRF 토큰은 쓰지 않는다. 일반 API는 Authorization 헤더(Bearer)로 인증해 브라우저가 자동으로 붙이지 않고,
+        // 쿠키를 쓰는 재발급·로그아웃은 Refresh 쿠키의 SameSite=Strict와 아래 CORS의 Origin 검사로 막는다 (#13).
         http
                 .csrf((auth) -> auth.disable());
 
