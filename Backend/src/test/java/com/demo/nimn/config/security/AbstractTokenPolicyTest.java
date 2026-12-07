@@ -36,9 +36,9 @@ import java.util.Date;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -65,6 +65,8 @@ abstract class AbstractTokenPolicyTest {
     private static final String PASSWORD = "password-for-test";
     private static final String COOKIE = "refreshToken";
     private static final int SEVEN_DAYS = 7 * 24 * 60 * 60;
+    private static final String SID = "session-1";
+    private static final String JTI = "token-1";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JWTUtil jwtUtil;
@@ -98,21 +100,18 @@ abstract class AbstractTokenPolicyTest {
 
     @Test
     void refreshTokenCannotBeUsedAsAccessToken() throws Exception {
-        mockMvc.perform(get("/api/users").header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtUtil.createRefreshJwt(EMAIL)))
+        mockMvc.perform(get("/api/users").header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtUtil.createRefreshJwt(EMAIL, SID, JTI)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_ACCESS_TOKEN"));
     }
 
     @Test
     void accessTokenCannotBeUsedAsRefreshCookieAndDoesNotTouchTheStoredSession() throws Exception {
-        when(refreshTokenService.getRefreshToken(EMAIL)).thenReturn("stored-refresh");
-
         mockMvc.perform(post("/api/auth/refresh").cookie(new Cookie(COOKIE, jwtUtil.createAccessJwt(EMAIL, "ROLE_USER"))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
 
-        verify(refreshTokenService, never()).deleteRefreshToken(anyString());
-        verify(refreshTokenService, never()).saveRefreshToken(anyString(), anyString());
+        verifyNoInteractions(refreshTokenService);
     }
 
     @Test
@@ -123,7 +122,7 @@ abstract class AbstractTokenPolicyTest {
                 .andReturn();
 
         assertCookiePolicy(refreshSetCookie(result), 0);
-        verify(refreshTokenService, never()).deleteRefreshToken(anyString());
+        verifyNoInteractions(refreshTokenService);
     }
 
     @Test
@@ -135,14 +134,11 @@ abstract class AbstractTokenPolicyTest {
                 .setExpiration(new Date(System.currentTimeMillis() + 3_600_000))
                 .signWith(Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret)), SignatureAlgorithm.HS256)
                 .compact();
-        when(refreshTokenService.getRefreshToken(EMAIL)).thenReturn(legacy);
-
         mockMvc.perform(post("/api/auth/refresh").cookie(new Cookie(COOKIE, legacy)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_REFRESH_TOKEN"));
 
-        verify(refreshTokenService, never()).deleteRefreshToken(anyString());
-        verify(refreshTokenService, never()).saveRefreshToken(anyString(), anyString());
+        verifyNoInteractions(refreshTokenService);
     }
 
     @Test
@@ -186,8 +182,9 @@ abstract class AbstractTokenPolicyTest {
 
     @Test
     void reissueRotatesRefreshCookieWithThePolicy() throws Exception {
-        String refresh = jwtUtil.createRefreshJwt(EMAIL);
-        when(refreshTokenService.getRefreshToken(EMAIL)).thenReturn(refresh);
+        String refresh = jwtUtil.createRefreshJwt(EMAIL, SID, JTI);
+        when(refreshTokenService.rotate(eq(EMAIL), eq(SID), eq(JTI), anyString()))
+                .thenReturn(RefreshTokenService.RotationResult.ROTATED);
 
         MvcResult result = mockMvc.perform(post("/api/auth/refresh").cookie(new Cookie(COOKIE, refresh)))
                 .andExpect(status().isOk())
@@ -195,26 +192,25 @@ abstract class AbstractTokenPolicyTest {
                 .andReturn();
 
         assertCookiePolicy(refreshSetCookie(result), SEVEN_DAYS);
-        verify(refreshTokenService).saveRefreshToken(any(), any());
+        verify(refreshTokenService).rotate(eq(EMAIL), eq(SID), eq(JTI), anyString());
     }
 
     @Test
     void logoutClearsRefreshCookieWithTheSameScope() throws Exception {
         MvcResult result = mockMvc.perform(post("/api/auth/logout")
-                        .cookie(new Cookie(COOKIE, jwtUtil.createRefreshJwt(EMAIL))))
+                        .cookie(new Cookie(COOKIE, jwtUtil.createRefreshJwt(EMAIL, SID, JTI))))
                 .andExpect(status().isOk())
                 .andReturn();
 
         assertCookiePolicy(refreshSetCookie(result), 0);
-        verify(refreshTokenService).deleteRefreshToken(EMAIL);
+        verify(refreshTokenService).revokeSession(EMAIL, SID, JTI);
     }
 
     // CSRF: 쿠키를 쓰는 재발급·로그아웃은 허용하지 않은 Origin에서 거부된다.
 
     @Test
     void cookieEndpointsRejectRequestsFromUnknownOrigins() throws Exception {
-        String refresh = jwtUtil.createRefreshJwt(EMAIL);
-        when(refreshTokenService.getRefreshToken(EMAIL)).thenReturn(refresh);
+        String refresh = jwtUtil.createRefreshJwt(EMAIL, SID, JTI);
 
         mockMvc.perform(post("/api/auth/refresh").header(HttpHeaders.ORIGIN, "https://evil.example")
                         .cookie(new Cookie(COOKIE, refresh)))
@@ -223,8 +219,7 @@ abstract class AbstractTokenPolicyTest {
                         .cookie(new Cookie(COOKIE, refresh)))
                 .andExpect(status().isForbidden());
 
-        verify(refreshTokenService, never()).saveRefreshToken(anyString(), anyString());
-        verify(refreshTokenService, never()).deleteRefreshToken(anyString());
+        verifyNoInteractions(refreshTokenService);
     }
 
     // --- helpers ---

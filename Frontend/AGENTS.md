@@ -15,7 +15,7 @@
 - 현재 Backend는 로그인·재발급 응답 JSON으로 Access Token을 반환하고, API 요청에서 `Authorization: Bearer {accessToken}`을 읽는다. 로그인 응답 헤더에 토큰이 있다고 가정하지 않는다.
 - Refresh Token은 HttpOnly 쿠키다. JavaScript로 쿠키 값을 읽거나 별도로 복사하지 않으며, 쿠키가 필요한 요청은 credentials와 CORS 설정을 함께 확인한다.
 - API 호출은 `src/api/client.js`의 `apiFetch`·`login`·`logout`을 사용한다. Access Token은 이 모듈의 변수에만 두고 브라우저 저장소에 남기지 않는다. 페이지를 열면 첫 요청 전에 `/api/auth/refresh`로 한 번 복원하고, 401이면 재발급을 하나로 합쳐 한 번만 재시도하고, 재발급이 실패하면 비로그인 요청으로 다시 보낸다.
-- 서버는 Refresh마다 Refresh Token을 교체하고 이전 토큰 재사용을 세션 탈취로 보아 폐기한다. 재발급 요청을 직접 추가하지 말고 공통 클라이언트를 거친다. 여러 탭의 동시 재발급 경합은 #11에서 다룬다.
+- 서버는 Refresh마다 Refresh Token을 교체하고 이전 토큰 재사용을 세션 탈취로 보아 폐기한다. 재발급 요청을 직접 추가하지 말고 공통 클라이언트를 거친다. 재발급은 브라우저 잠금(Web Locks `nimn-auth-refresh`)으로 탭끼리 한 번에 하나씩 보내고, `REFRESH_TOKEN_ROTATED`를 받으면 최신 쿠키로 한 번 더 보낸다. 재발급이 일시 장애(5xx·네트워크)로 실패하면 Access Token을 지우지 않는다(#11).
 - 인증 연동 변경은 로그인·사용자 조회·재발급·로그아웃·재접속 흐름을 함께 검토한다. 편의를 위해 Access Token을 localStorage에 저장하거나 Refresh Token의 HttpOnly를 해제하지 않는다. JWT payload의 역할은 화면 분기에만 쓰고 권한 판단은 서버가 한다.
 - API·이미지·WebSocket·결제 복귀 주소는 `src/config/endpoints.js`를 통해 환경변수를 사용한다. `npm start`는 `.env.development`, 배포 빌드는 `.env.production`, 테스트는 `.env.test`를 읽는다. 개인 설정은 해당 환경의 `.local` 파일로 덮어쓰며, 테스트 중 네트워크 호출은 대체한다.
 - 알림 WebSocket은 SockJS라 연결 요청에 헤더를 붙일 수 없다. `client.js`의 `authorizeNotificationSocket`을 stompjs `beforeConnect`로 연결해 STOMP CONNECT 헤더에 Access Token을 보낸다. 서버는 토큰으로 사용자를 정하므로 연결 주소·헤더에 이메일을 넣지 않는다. 구독은 `/user/queue/**`만 허용되고 클라이언트 SEND는 거부된다. `webSocketFactory`는 재연결마다 새 SockJS를 만든다. stompjs `debug` 로그는 CONNECT 헤더(토큰)를 콘솔에 찍으므로 켜지 않는다.

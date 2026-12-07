@@ -171,7 +171,7 @@ class NotificationWebSocketAuthTest {
 
     @Test
     void refreshTokenCannotBeUsedToConnect() throws Exception {
-        assertConnectRejected(withEmail(bearer(jwtUtil.createRefreshJwt(A)), A));
+        assertConnectRejected(withEmail(bearer(jwtUtil.createRefreshJwt(A, "session-a", "token-a")), A));
     }
 
     @Test

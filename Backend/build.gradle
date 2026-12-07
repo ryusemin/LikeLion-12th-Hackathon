@@ -73,6 +73,8 @@ dependencies {
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
+    // Refresh Token 교체의 원자성은 실제 Redis에서만 확인할 수 있어 테스트 중 Redis 컨테이너를 띄운다 (#11). 버전은 Spring Boot가 관리한다.
+    testImplementation 'org.testcontainers:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     // email

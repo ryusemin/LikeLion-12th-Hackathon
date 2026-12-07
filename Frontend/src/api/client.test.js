@@ -94,6 +94,72 @@ test('재발급도 실패하면 토큰을 비우고 비로그인 요청으로 �
   expect(authOf('/api/foods/plans')).toEqual(['Bearer expired', null, null]);
 });
 
+test('다른 탭이 방금 교체했다는 응답(ROTATED)이면 최신 쿠키로 한 번 더 재발급한다 (#11)', async () => {
+  let refreshes = 0;
+  mockServer({
+    '/api/auth/refresh': () => (refreshes++ === 0
+      ? json(401, { code: 'REFRESH_TOKEN_ROTATED' })
+      : json(200, { accessToken: 'after-retry' })),
+    '/api/users': () => json(200),
+  });
+
+  await client.apiFetch('/api/users');
+
+  expect(countOf('/api/auth/refresh')).toBe(2);
+  expect(authOf('/api/users')).toEqual(['Bearer after-retry']);
+});
+
+test('재발급이 일시 장애로 실패해도 토큰을 지우지 않고 다음 요청에서 다시 재발급한다 (#11)', async () => {
+  let refreshes = 0;
+  mockServer({
+    '/api/auth/login': () => json(200, { accessToken: 'old' }),
+    '/api/auth/refresh': () => (refreshes++ === 0 ? json(503) : json(200, { accessToken: 'new' })),
+    '/api/users': (init) => json(new Headers(init.headers).get('Authorization') === 'Bearer new' ? 200 : 401),
+  });
+  await client.login('a@t.invalid', 'pw');
+
+  expect((await client.apiFetch('/api/users')).status).toBe(401); // 이번 요청은 비로그인으로 다시 보냈다.
+  expect((await client.apiFetch('/api/users')).status).toBe(200); // 토큰이 남아 있어 재발급을 다시 시도했다.
+
+  expect(authOf('/api/users')).toEqual(['Bearer old', null, 'Bearer old', 'Bearer new']);
+  expect(countOf('/api/auth/refresh')).toBe(2);
+});
+
+test('브라우저 잠금(Web Locks)이 있으면 탭끼리 재발급을 한 번에 하나씩 보낸다 (#11)', async () => {
+  const request = jest.fn((name, task) => task());
+  Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+  try {
+    mockServer({
+      '/api/auth/refresh': () => json(200, { accessToken: 'locked' }),
+      '/api/auth/logout': () => json(200),
+      '/api/users': () => json(200),
+    });
+
+    await client.apiFetch('/api/users');
+    await client.logout();
+
+    expect(request).toHaveBeenCalledTimes(2); // 재발급과 로그아웃 모두 같은 잠금을 쓴다.
+    expect(request).toHaveBeenCalledWith('nimn-auth-refresh', expect.any(Function));
+    expect(authOf('/api/users')).toEqual(['Bearer locked']);
+  } finally {
+    delete navigator.locks;
+  }
+});
+
+test('페이지를 연 직후 세션 복원이 일시 장애로 끝나면 다음 요청에서 다시 복원한다 (#11)', async () => {
+  let refreshes = 0;
+  mockServer({
+    '/api/auth/refresh': () => (refreshes++ === 0 ? json(503) : json(200, { accessToken: 'restored' })),
+    '/api/users': () => json(200),
+  });
+
+  await client.apiFetch('/api/users');
+  await client.apiFetch('/api/users');
+
+  expect(countOf('/api/auth/refresh')).toBe(2);
+  expect(authOf('/api/users')).toEqual([null, 'Bearer restored']);
+});
+
 const deferred = () => {
   let resolve;
   const promise = new Promise((r) => { resolve = r; });

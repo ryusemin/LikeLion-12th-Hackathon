@@ -34,6 +34,9 @@ jobs:
             Backend/*.gradle*
             Backend/gradle/wrapper/gradle-wrapper.properties
       - name: Test and build executable JAR
+        # 실제 Redis가 필요한 테스트(Testcontainers)를 Docker가 없다는 이유로 건너뛰지 않고 실패하게 한다 (#11).
+        env:
+          NIMN_REQUIRE_DOCKER_TESTS: 'true'
         run: bash ./gradlew test bootJar --no-daemon --console=plain
       - name: Upload test reports
         if: always()
