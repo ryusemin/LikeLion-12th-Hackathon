@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# CodeRabbit PR 자동 리뷰 설정. 사용법과 판단 기준은 docs/ci-and-actions.md를 참고한다.
+# CodeRabbit PR 리뷰 설정. 현재는 PR마다 @coderabbitai review로 직접 요청한다(스타 10개 미만 공개 저장소).
+# 사용법·한도·판단 기준은 docs/ci-and-actions.md를 참고한다.
 language: ko-KR
 
 reviews:

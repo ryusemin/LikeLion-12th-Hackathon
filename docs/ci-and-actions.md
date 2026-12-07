@@ -77,16 +77,22 @@ GitHub의 Ubuntu 실행 결과와 Codex UI 표시는 아직 확인하지 않았�
 | 단계 | 시점 | 실행 | 결과가 남는 곳 |
 | --- | --- | --- | --- |
 | 독립 리뷰 에이전트 | PR 생성 전, 인증·인가·데이터 변경·보안 설정 변경(보안 설정은 크기 무관, 기준은 [검증 절차](verification-workflow.md#리뷰와-완료-보고)) | Claude Code `superpowers:requesting-code-review` (`gh pr create`를 hook이 실행 전 1회 차단해 기준 전달, 확인 후 `PR_REVIEW_CHECKED=1`로 재실행) | `docs/verification.md` |
-| CodeRabbit | PR 생성·커밋 추가 시 자동 | GitHub 앱 | PR 댓글 |
+| CodeRabbit | PR 생성 후 수동 요청(`@coderabbitai review`, 시간당 1회) | GitHub 앱 | PR 댓글 |
 | 사람 리뷰 | 병합 전 | 팀원 | PR 리뷰 |
 
-## 5. CodeRabbit PR 자동 리뷰
+## 5. CodeRabbit PR 리뷰
 
-저장소에 CodeRabbit GitHub 앱을 설치했다(공개 저장소라 무료). `develop` 대상 PR이 열리거나 커밋이 추가되면 자동으로 리뷰 댓글을 단다. 설정은 루트 `.coderabbit.yaml`이다.
+저장소에 CodeRabbit GitHub 앱을 설치했다(공개 저장소라 무료). 설정은 루트 `.coderabbit.yaml`이다.
+
+**현재는 PR마다 리뷰를 직접 요청해야 한다.** CodeRabbit 공식 문서([요금제](https://docs.coderabbit.ai/management/plans))는 스타 10개 미만 공개 저장소의 리뷰를 수동으로 시작하도록 정하고 있다. 이 저장소에서는 2026-11-23까지 PR(#30·#32)이 자동 리뷰됐지만, 2026-12-07의 PR #33부터 "fewer than 10 stars" 안내와 함께 건너뛰었다. 문서에는 이 규칙의 시작 날짜가 없다.
+
+- **요청:** PR을 만든 뒤 CodeRabbit 상태 댓글의 **Trigger review**를 체크하거나, PR 댓글에 `@coderabbitai review`(최신 변경분) 또는 `@coderabbitai full review`(전체 다시 리뷰)를 남긴다. 댓글은 요청한 사람의 GitHub 계정으로 공개 기록된다.
+- **한도:** PR #33의 리뷰 정보는 "시간당 1회 포함 리뷰"였다. 공식 문서상 오픈소스 저장소의 PR 리뷰 한도는 스타 수에 따라 시간당 1~10회이고, 한도는 최근 한 시간 동안 쓴 횟수를 세는 방식이라 쓰지 않은 횟수가 쌓이지 않는다([리뷰 한도](https://docs.coderabbit.ai/management/rate-limits)). 리뷰 지적을 반영해 push한 뒤 다시 받으려면 이전 리뷰 후 한 시간을 둔다.
+- **한도 초과:** 리뷰가 거절되지 않고 멈추며, 통과 상태의 "Review rate limited" 체크와 안내 댓글이 달린다. `@coderabbitai rate limit`으로 남은 한도를 확인하고, 돌아오면 `@coderabbitai review`로 다시 요청한다.
+- 아래 `.coderabbit.yaml`의 자동 리뷰 설정(`auto_review`)은 그대로 둔다. 수동 요청에도 언어·강도·경로 지시·제외 경로는 같이 적용되고, 자동 리뷰 조건이 다시 충족되면 그대로 쓰인다.
 
 - 리뷰 언어는 한국어(`ko-KR`), 강도는 `chill`(실제 문제 위주)이다. 초안 PR과 `docs/issues/`, lockfile, 빌드 산출물은 리뷰하지 않는다.
 - 경로별 지시(`path_instructions`)로 Security 접근 규칙·소유자 검증(#8)·테스트·프론트 토큰 저장·`.ps1`/`.sh` 짝 맞춤 등 이 저장소의 지침을 확인하게 했다.
 - `request_changes_workflow: false`로 두어 CodeRabbit이 병합을 막지 않는다. 리뷰는 참고 의견이며, 병합 판단은 사람의 리뷰와 CI로 한다.
-- 자동 리뷰는 한 PR에서 커밋 5개를 리뷰하면 멈춘다(`auto_pause_after_reviewed_commits` 기본값 5, 무료 한도를 아끼려고 기본값을 유지한다). 이후 커밋에도 자동 리뷰를 다시 받으려면 PR 댓글에 `@coderabbitai resume`을 남긴다.
-- 한 번만 리뷰를 요청할 때는 `@coderabbitai review`(증분 리뷰) 또는 `@coderabbitai full review`(전체 다시 리뷰)를 쓴다. 이 명령들은 멈춘 자동 리뷰를 다시 켜지 않는다.
+- 자동 리뷰가 동작하는 조건이면, 한 PR에서 커밋 5개를 리뷰한 뒤 멈춘다(`auto_pause_after_reviewed_commits` 기본값 5). 다시 켜려면 PR 댓글에 `@coderabbitai resume`을 남긴다. `@coderabbitai review`·`full review`는 한 번만 리뷰하며 멈춘 자동 리뷰를 다시 켜지 않는다.
 - 리뷰 지적은 실제 코드와 테스트로 판단한다. 맞는 지적은 고치고 관련 검사를 다시 실행하며, 틀린 지적은 근거를 PR에 남긴다. 설정 파일 변경은 해당 PR에서 바로 적용되므로, 설정 오류가 있으면 CodeRabbit 댓글에 표시된다.
