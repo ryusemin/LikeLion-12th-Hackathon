@@ -34,6 +34,19 @@ services:
       timeout: 3s
       retries: 10
 
+  mailpit:
+    # 백엔드가 보내는 메일을 밖으로 내보내지 않고 받아 두는 로컬 메일함입니다. http://127.0.0.1:8025 에서 확인합니다.
+    image: axllent/mailpit:v1.34
+    environment:
+      TZ: Asia/Seoul
+    ports:
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   backend:
     build:
       context: ./Backend
@@ -59,7 +72,8 @@ services:
       import_secretKey: local-placeholder
       GOOGLE_EMAIL: local@example.invalid
       GOOGLE_APP_PASSWORD: local-placeholder
-      SPRING_MAIL_HOST: 127.0.0.1
+      # 메일은 로컬 메일함(mailpit)으로만 보냅니다.
+      SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: 1025
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
@@ -70,6 +84,8 @@ services:
       mysql:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      mailpit:
         condition: service_healthy
     healthcheck:
       # 애플리케이션의 포트 기동 검사입니다. 업무 API 검증을 대신하지 않습니다.

@@ -299,3 +299,16 @@ ALTER TABLE t_daily_diet MODIFY user_email VARCHAR(254);
   - 프론트: 성공 응답 본문을 읽지 못하면 재확인 가능한 오류로 본다. 식단 임시 데이터는 확인 화면에 들어올 때와 값이 같은 항목만 지운다.
   - 반영분은 테스트로만 확인했고 Docker 실제 확인은 다시 하지 않았다.
 - 미확인·범위 밖: 실제 PG 결제·환불 호출(테스트 PG 포함), 모바일 기기의 실제 m_redirect 복귀, 운영 MySQL 마이그레이션.
+
+## Docker 로컬 메일함(Mailpit) 추가 (#38, 2026-12-09)
+
+- 문제: Docker 구성은 실제 메일을 보내지 않도록 백엔드 메일 서버를 컨테이너 안 `127.0.0.1:1025`로 두었지만, 그 주소에 받는 서버가 없었다. 그래서 회원가입·비밀번호 재설정의 인증번호 발송이 500 `INTERNAL_SERVER_ERROR`로 실패했고, 로컬에서 회원가입을 할 수 없었다.
+- 범위: `compose.yaml`에 `mailpit`(`axllent/mailpit:v1.34`, 화면 `127.0.0.1:8025`, SMTP는 PC에 열지 않음, 내장 `readyz` healthcheck)을 추가하고 백엔드 `SPRING_MAIL_HOST`를 `mailpit`으로 바꿨다. 백엔드는 mailpit이 healthy일 때 시작한다. `verify-runtime.sh`·`.ps1`과 각 테스트의 서비스 목록에 mailpit을 넣고 `docs/docker-development.md`에 사용법을 적었다. 백엔드·프론트 코드와 운영 메일 설정은 바꾸지 않았다.
+- 실제 확인(macOS Docker, `docker compose up -d --build --wait`로 현재 소스 재빌드):
+  - 변경 전 `/api/email/send` 500을 재현했다.
+  - 변경 후 5개 서비스 모두 healthy, `bash scripts/verify-runtime.sh` 통과, `bash scripts/tests/verify-runtime.test.sh` 통과.
+  - `/api/email/send` 200, 메일이 Mailpit에 도착했다(제목 "이메일 인증").
+  - 내장 브라우저(`127.0.0.1:3000/signup`): 중복확인 → 인증번호 발송 → Mailpit의 번호 입력 → 인증 성공 후 나머지 가입 입력란이 열리는 것까지 확인했다. 가입 완료(주소 검색 포함)는 하지 않았다.
+  - 확인 후 테스트 메일과 Redis의 인증 키를 지웠다.
+- 미확인: Windows PowerShell의 `verify-runtime.ps1`과 그 테스트는 실행하지 않았다(macOS에 pwsh 없음). 실제 Gmail SMTP 발송은 범위 밖이다.
+- 따로 남긴 문제: 예상 못한 오류가 로그 없이 500으로만 응답돼 원인을 찾기 어렵다(#39).
