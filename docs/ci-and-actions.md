@@ -2,12 +2,13 @@
 
 ## 1. GitHub Actions CI
 
-`.github/workflows/ci.yml`의 `Project CI`는 모든 PR, `develop` push, 수동 실행에서 동작한다. 파일 경로 필터로 검증을 건너뛰지 않으므로 문서만 변경한 PR에서도 두 작업이 실행된다.
+`.github/workflows/ci.yml`의 `Project CI`는 모든 PR, `develop` push, 수동 실행에서 동작한다. 파일 경로 필터로 검증을 건너뛰지 않으므로 문서만 변경한 PR에서도 세 작업이 실행된다.
 
 | 작업 이름 | 환경 | 검증 |
 | --- | --- | --- |
 | Backend verification | Ubuntu · JDK 17 | `bash ./gradlew test bootJar --no-daemon --console=plain` |
 | Frontend verification | Ubuntu · `.nvmrc`의 Node 24 | `npm ci` → `npm run lint` → `npm run test:ci` → `npm run build` |
+| Frontend browser tests | `mcr.microsoft.com/playwright:v1.64.1-noble` 컨테이너 · Node 24 | `npm ci` → `npm run test:e2e` |
 
 - 테스트에는 운영 비밀값이나 Docker 서비스를 주입하지 않는다. 백엔드는 앞 단계에서 만든 H2·Mockito 구성을 사용한다. 예외로 `RefreshTokenRotationTest`는 러너의 Docker로 Redis 컨테이너(Testcontainers)를 띄우며, `NIMN_REQUIRE_DOCKER_TESTS=true`라 Docker가 없으면 건너뛰지 않고 실패한다(#11).
 - 토큰 권한은 `contents: read`이며, checkout 자격증명은 작업 디렉터리에 남기지 않는다.
@@ -25,7 +26,7 @@
 
 파일은 로컬에 작성했으며 아직 GitHub로 push하거나 원격 CI를 실행하지 않았다. PR 브랜치에 커밋·push되어야 이 워크플로가 실행된다.
 
-워크플로 추가만으로 병합이 자동 차단되지는 않는다. 저장소의 브랜치 보호 또는 Ruleset에서 `Backend verification`, `Frontend verification`을 필수 상태 검사로 지정하는 작업은 별도다.
+워크플로 추가만으로 병합이 자동 차단되지는 않는다. 저장소의 브랜치 보호 또는 Ruleset에서 `Backend verification`, `Frontend verification`, `Frontend browser tests`를 필수 상태 검사로 지정하는 작업은 별도다.
 
 운영 서버를 사용하지 않으므로 `backend-deploy.yml`, `frontend-deploy.yml`의 `develop` push 트리거를 주석 처리했다. 두 워크플로는 GitHub Actions 화면의 수동 실행(`workflow_dispatch`)으로만 시작된다. 운영을 재개하면 각 파일의 `# push:` 블록 주석을 해제하면 된다. 자동 배포를 켰을 때의 동작은 다음과 같다.
 
@@ -56,7 +57,7 @@ macOS에서는 같은 이름의 Action 5개가 `platform = "darwin"`으로 등�
 - 프론트 의존성이 없으면 `npm ci`가 필요하다고 알린다. 검증 버튼이 설치를 임의로 수행하지 않는다.
 - Backend는 테스트·JAR 빌드, Frontend는 CI와 같은 lint·테스트·빌드를 실행한다.
 - All은 Backend·Frontend·Browser를 실행한다. Runtime은 별도 명령이며 실행 중인 Docker 서비스를 검사한다.
-- PR CI는 Chromium을 설치하고 대체 API 기반 브라우저 검사도 수행한다. 실패 화면·trace와 HTML 보고서를 7일간 보관한다. 현재 배포 워크플로와 브랜치 보호 규칙을 이 작업에서 변경하지 않으므로 이 CI가 배포를 자동 차단한다고 가정하지 않는다.
+- PR CI는 대체 API 기반 브라우저 검사를 별도 작업(`Frontend browser tests`)으로 수행한다. Chromium과 시스템 패키지가 들어 있는 Playwright 공식 이미지에서 실행해, 러너의 Ubuntu 미러에서 패키지를 받지 않는다. 이전에는 `playwright install --with-deps`의 패키지 다운로드가 미러 상태에 따라 수 분~20분 걸려 작업이 취소되곤 했다(#44). 이미지 태그는 `Frontend/package-lock.json`의 `@playwright/test` 버전과 같아야 하므로 Playwright를 올리면 `ci.yml`의 태그도 함께 올린다. 실패 화면·trace와 HTML 보고서를 7일간 보관한다. 현재 배포 워크플로와 브랜치 보호 규칙을 이 작업에서 변경하지 않으므로 이 CI가 배포를 자동 차단한다고 가정하지 않는다.
 - 실패한 명령 뒤의 검증은 실행하지 않는다. 원래 작업 경로와 변경한 프로세스 환경변수는 성공·실패 모두에서 복원한다.
 - 운영 서버 실행이나 배포는 하지 않는다. H2·Mock 기반 검증 범위는 [검증 기록](verification.md)을 참고한다.
 
