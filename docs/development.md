@@ -127,6 +127,27 @@ MySQL이 접속 가능한 상태인지 확인한 뒤 백엔드를 실행한다. 
 - 필요할 때 `docker compose stop`으로 중지한다. 이 안내에서는 컨테이너나 볼륨 삭제를 수행하지 않는다.
 - 스케줄러는 앱 실행 중 활성화된다. 빈 DB의 식단 생성·알림 작업까지 정상 동작이 검증된 상태는 아니다.
 
+### 기존 DB에 결제 정합성 변경 반영 (#12)
+
+`ddl-auto=update`는 `t_payment`에 `order_id`·`status` 열을 추가하고 `uid` 유일 제약(`uk_payment_uid`)을 만든다. 다만 이미 같은 `uid`가 두 건 이상 있으면 **유일 제약을 오류나 로그 없이 건너뛴다**(Docker DB에서 확인). 그래서 기존 데이터가 있는 DB는 새 버전으로 서버를 한 번 띄워 열이 생긴 뒤 아래 순서로 점검한다. `status`가 없는 기존 기록은 서버가 `PAID`로 읽지만, 같은 결제의 재요청을 기존 결과로 돌려주려면 `order_id`가 필요하다.
+
+```sql
+-- 1) 같은 결제번호가 여러 번 기록됐는지 확인한다. 결과가 있으면 PG 관리자 화면과 대조해 정리한 뒤 다음 단계로 간다.
+SELECT uid, COUNT(*) AS cnt FROM t_payment WHERE uid IS NOT NULL GROUP BY uid HAVING COUNT(*) > 1;
+
+-- 2) 기존 기록의 상태와 주문 ID를 채운다. 기존 결제 ID는 PAY_{주문ID} 형식이다.
+UPDATE t_payment SET status = 'PAID' WHERE status IS NULL;
+UPDATE t_payment SET order_id = SUBSTRING(id, 5) WHERE order_id IS NULL AND id LIKE 'PAY\_%';
+
+-- 3) 유일 제약이 없으면 추가한다(서버를 다시 띄워도 만들어진다).
+SHOW INDEX FROM t_payment WHERE Column_name = 'uid';
+ALTER TABLE t_payment ADD CONSTRAINT uk_payment_uid UNIQUE (uid);
+```
+
+- 1단계의 중복을 정리하지 않으면 그 결제번호로 오는 결제 확인 요청은 조회 결과가 여러 건이라 500으로 끝난다.
+- 결제 후 빈 리뷰 생성이 실패해도 결제는 유지된다. 백엔드 로그에서 `결제 후 리뷰 생성 실패`로 주문 ID를 찾아 그 주간 식단의 리뷰를 다시 만든다. 자동 재처리는 아직 없다.
+- PG 환불 뒤 DB 기록이 실패하면 응답은 500 `PAYMENT_RECORD_FAILED`이고, 로그 `PG 환불 처리 후 DB 기록 실패, 수동 대조 필요`에 결제번호·주문 ID·환불 여부가 남는다. PG 관리자 화면과 대조해 기록을 보완한다.
+
 ## 4. 백엔드 실행·검증 명령
 
 ```powershell

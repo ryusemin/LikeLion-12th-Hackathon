@@ -1,5 +1,6 @@
 package com.demo.nimn.dto.payment;
 
+import com.demo.nimn.enums.PaymentStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -21,10 +22,16 @@ public class PaymentDTO {
     @Schema(description = "아임포트 결제 고유 번호 (imp_uid)", example = "imp_1234567890")
     private String uid;
 
+    @Schema(description = "주문 ID", example = "20241217143055ABC123")
+    private String orderId;
+
+    @Schema(description = "결제 상태: PAID(주문에 반영), REFUNDED(환불함), REFUND_REQUIRED(환불 실패, 수동 처리 필요)", example = "PAID")
+    private PaymentStatus status;
+
     @Schema(description = "구매자 이메일", example = "user@example.com")
     private String purchaser;
 
-    @Schema(description = "총 결제 금액", example = "50000", minimum = "0")
+    @Schema(description = "결제 금액 (PG에서 확인한 금액)", example = "50000", minimum = "0")
     private Long totalPrice;
 
     @Schema(description = "주간 식단 ID", example = "1")

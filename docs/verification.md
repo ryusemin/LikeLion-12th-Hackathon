@@ -227,3 +227,69 @@ ALTER TABLE t_daily_diet MODIFY user_email VARCHAR(254);
 - 독립 리뷰(superpowers `requesting-code-review`, diff·이슈 기준만 전달): Critical 없음. Lua의 `GET` 없는 키(false) 비교, 세션 목록 TTL, 유예가 새 토큰을 주지 않아 탈취 이득이 없다는 점을 확인받았다. 반영: 다른 탭 재발급과 겹친 로그아웃이 세션을 남기는 문제(Important), 유예 0 이하 기동 차단, 교체 때 세션 목록 재등록, ROTATED 재시도 전 대기, 재발급 10초 제한, 일시 장애 후 복원 재시도, 테스트 유예 여유·응답 확인·주석, Swagger 401 설명, 문서. 남긴 것(위 한계에 기록): 직전 한 세대만 유예, 만료 sid 누적, 커밋 전 세션 폐기.
 - 미확인·범위 밖: 운영 HTTPS·Redis에서의 동작, Web Locks가 없는 브라우저(비보안 HTTP 등)에서 탭 3개 이상이 경합하는 경우.
 - CodeRabbit 리뷰(PR #35, 수동 요청) 반영: 로그아웃 요청이 응답을 기다리는 동안 탭 간 잠금을 무기한 잡던 문제(Major)를 재발급과 같은 10초 시간 제한으로 막았다(`client.test.js`에 1개 추가, 수정 전 실패 확인). 연속 교체 테스트를 토큰 문자열 비교에서 "세 토큰의 jti는 모두 다르고 sid는 같다"로 강화했다(Nitpick, 교체 때 jti를 재사용하도록 일부러 바꾸면 실패 확인). 반영 후 JDK 17 컨테이너 `gradlew test bootJar --rerun` 종료 코드 0(백엔드 127개, 건너뜀 0), `bash scripts/verify.sh frontend` 종료 코드 0(lint 오류 0개, Jest 27개, 빌드 성공).
+
+## 결제의 주문 연결·중복 요청·부분 실패 정합성 (#12, 2026-12-08)
+
+- 범위: PG(아임포트) 결제와 내부 주문·결제 기록이 어긋나던 문제를 고쳤다.
+  - 수정 전 문제:
+    - PG 주문번호(`merchant_uid`)를 대조하지 않아, 금액이 같은 다른 주문의 결제로 내 주문을 결제 완료 처리할 수 있었다.
+    - 같은 결제가 동시에 오면 500이 났다. 다른 결제번호(이중 결제)나 취소된 주문의 결제도 그대로 반영됐다.
+    - 금액이 다르면 PG 환불 뒤 예외로 DB 주문 취소가 롤백됐다.
+    - 리뷰 생성이 실패하면 공유 트랜잭션이 롤백돼 PG 결제만 남았다(500).
+    - 모바일 `m_redirect_url` 복귀는 서버 검증을 하지 않았다.
+  - `PaymentServiceImpl`(트랜잭션 없음):
+    - 처리 순서는 소유자 확인 → 같은 `uid` 기록 조회 → PG 조회 → `merchant_uid`·상태·금액·통화(KRW) 대조다. 같은 `uid` 기록이 있으면 PG를 부르지 않고 그 결과를 돌려준다.
+    - DB 반영은 `PaymentRecordService`의 짧은 트랜잭션으로 한다. `OrderRepository.changeStatus`가 PENDING일 때만 바꾸는 조건부 UPDATE를 하고, 결제를 기록한다.
+    - 리뷰 생성은 결제 커밋 뒤 별도 트랜잭션에서 한다. 실패하면 로그만 남기고 결제는 유지한다.
+  - 정책:
+    - `merchant_uid`가 다르면 400 `PAYMENT_VERIFICATION_FAILED`로 답하고 환불하지 않는다(남의 결제일 수 있음).
+    - 금액·통화가 다르거나, 이미 결제·취소된 주문의 결제(이중 결제)는 PG에서 환불하고 `REFUND_{uid}` 기록을 남긴 뒤 409 `PAYMENT_REFUNDED`로 답한다. 이 경우 결제 대기 주문은 취소한다.
+    - 환불이 실패하면 PG 상태를 다시 조회해 이미 취소됐는지 확인한다. 그래도 실패면 `REFUND_REQUIRED`로 기록하고 502로 답한다.
+    - PG 조회가 실패하면 502 `PAYMENT_GATEWAY_ERROR`로 답하고 주문은 그대로 둔다. PG 404면 400으로 답한다.
+    - DB 기록이 실패하면 500 `PAYMENT_RECORD_FAILED`로 답하고, 수동 대조용 로그를 남긴다.
+  - `Payment`에 `order_id`·`status`(PAID·REFUNDED·REFUND_REQUIRED)와 유일 제약 `uk_payment_uid`를 추가했다. 상태 값이 없는 기존 기록은 PAID로 읽는다.
+  - 결제 목록:
+    - 회원 결제 목록에는 PAID만 보인다.
+    - 관리자 목록에는 모든 기록이 상태와 함께 나오고, 화면 금액 옆에 상태를 표시한다.
+  - `Order.pay/cancel`과 `OrderService.payOrder/cancelOrder`를 지웠다.
+  - 프론트:
+    - PC 결제창 콜백과 모바일 복귀가 모두 `DietPaymentComplete`의 주소(`imp_uid`·`merchant_uid`)로 들어온다. 이 화면이 `api/payment.js`의 `verifyPayment`로 서버 확인을 요청한다.
+    - 일시 실패(PG 조회·DB 기록·네트워크)면 "새로 결제하지 말고 결제 다시 확인" 버튼을 보여준다. 결제가 확인된 뒤에만 식단 임시 데이터를 지운다.
+  - 마이그레이션: `docs/development.md`에 중복 점검 → 기존 기록 채우기 → 유일 제약 순서를 적었다.
+  - 제외: 웹훅, 자동 재시도 스케줄러, 관리자 환불 화면, 빈 리뷰 평점(#31), 요청 본문이 없을 때 500(전역 예외 처리 범위).
+- 테스트:
+  - `PaymentConsistencyTest` 19개(실제 SecurityFilterChain·MockMvc·H2, 아임포트 클라이언트는 Mockito 대체)
+    - 최초 14개는 develop 코드에서 13개가 실패했다. 정상 결제 1개만 통과했다.
+    - 실패한 경우는 다른 주문 결제 연결, 동시 8건 중 7건 500, 이중 결제·취소 주문 결제 반영, 금액 불일치 500, 리뷰 실패 500, PG 타임아웃 500 등이다.
+    - 독립 리뷰 뒤 5개를 추가했다: PG 환불 성공 + DB 기록 실패, 결제 기록 실패 후 같은 요청 재시도, 이미 취소된 결제의 환불 거절, 다른 주문의 기록된 결제번호, 기존 기록(상태 없음).
+  - 프론트 `DietPaymentComplete.test.js` 5개
+    - 최초 4개 중 3개(모바일 서버 확인, 환불 안내, 실패 복귀)는 develop 코드에서 실패했다.
+    - 리뷰 반영으로 "다시 확인" 2개를 추가했다.
+- macOS JDK 17 컨테이너(Docker 소켓 연결, `NIMN_REQUIRE_DOCKER_TESTS=true`): `gradlew test bootJar --rerun` 종료 코드 0, 백엔드 테스트 146개 통과·건너뜀 0.
+- Node 24.14.1: `bash scripts/verify.sh frontend` 종료 코드 0(lint 오류 0개·경고 30개, Jest 32개, 빌드 성공).
+- Docker 실제 확인(dev, 현재 소스로 이미지 재빌드):
+  - 스키마:
+    - 기존 `t_payment`에 `order_id`·`status enum` 열이 추가됐다.
+    - 열 단위 `unique=true`로는 `ddl-auto=update`가 기존 테이블에 제약을 만들지 않았다. 이름 붙인 `@UniqueConstraint`로 바꾸자 `uk_payment_uid`가 생겼다.
+    - 같은 uid가 두 건 있으면 제약이 로그 없이 빠졌다.
+    - 문서의 마이그레이션 SQL을 그대로 실행해 중복 정리 → 기존 기록 채우기 → 제약 추가를 확인했다. 제약이 생긴 뒤에는 중복 uid INSERT가 거부됐다.
+  - 임시 회원으로 PG를 부르지 않는 경로를 확인했다:
+    - 기록된 결제 재요청 201
+    - `REFUND_REQUIRED` 기록 재요청 502
+    - 다른 주문의 결제번호 400
+    - 다른 회원 404
+    - 결제번호 없음 400
+    - 회원 목록에는 PAID만, 관리자 목록에는 상태 포함
+  - 내장 브라우저(`127.0.0.1:3000`): 모바일 복귀 주소로 결제 완료(서버 확인 1회), 환불 필요 안내, 결제 실패 복귀(서버 확인 없음)를 확인했다.
+  - 확인 후 임시 회원·주문·결제·Redis 키를 지웠다.
+  - 이 실제 확인은 독립 리뷰 반영(DB 기록 실패 처리, 환불 재확인, PC 콜백의 확인 화면 이동, 다시 확인 버튼) 전에 했다. 반영분은 테스트로 확인했다.
+- 독립 리뷰(superpowers `requesting-code-review`):
+  - Critical 없음. 조건부 UPDATE가 InnoDB REPEATABLE READ에서도 최신 커밋을 읽어 안전하고, 남의 결제를 연결하지 않는 순서가 맞다는 평가였다.
+  - 반영:
+    - PG 환불 성공 + DB 기록 실패가 흔적 없이 사라지던 문제(Important): 로그·`PAYMENT_RECORD_FAILED`·테스트를 추가했다.
+    - PC에서 확인이 일시 실패하면 안내 문구가 새 주문 결제를 유도하던 문제(Important): 확인 화면으로 보내고 "다시 확인" 버튼을 넣었다.
+    - Minor: 동시 환불 경합의 오탐(PG 재조회), 결제 기록 merge 덮어쓰기 방지, 테스트 보강, 삭제 API 주의 문구, 운영 문서.
+  - 남긴 것:
+    - 기록을 지운 뒤 같은 결제를 다시 확인하면 이중 결제로 보고 환불한다(Swagger에 주의 문구).
+    - 요청 본문이 없으면 500이다.
+- 미확인·범위 밖: 실제 PG 결제·환불 호출(테스트 PG 포함), 모바일 기기의 실제 m_redirect 복귀, 운영 MySQL 마이그레이션.
