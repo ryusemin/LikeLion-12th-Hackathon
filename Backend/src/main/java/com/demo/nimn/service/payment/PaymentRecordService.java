@@ -53,14 +53,36 @@ public class PaymentRecordService {
     }
 
     /**
+     * 결제 완료 주문에 정상 결제 기록(PAY_{주문ID})이 없으면 그 기록을 다시 만든다.
+     * 주문을 결제 완료로 바꿀 때 정상 결제 기록을 같은 트랜잭션으로 저장하므로, 이 상태는 기록이 나중에 지워졌을 때만 생긴다.
+     * 이때 같은 결제를 다시 확인하면 이중 결제로 보고 환불하지 않고, 지워진 기록을 되살린다.
+     */
+    @Transactional
+    public Optional<Payment> restoreDeletedPaid(Order order, String paymentUid, long amount) {
+        OrderStatus current = orderRepository.findById(order.getId()).map(Order::getStatus).orElse(null);
+        String paymentId = "PAY_" + order.getId();
+        if (current != OrderStatus.PAID || paymentRepository.existsById(paymentId)) {
+            return Optional.empty();
+        }
+        return Optional.of(paymentRepository.saveAndFlush(payment(order, paymentId, paymentUid, amount, PaymentStatus.PAID)));
+    }
+
+    /**
      * 주문에 반영하지 못한 결제를 환불 결과와 함께 기록한다. 같은 결제번호의 기록이 이미 있으면 그 기록을 돌려준다.
+     * 이미 있는 기록이 환불 필요(REFUND_REQUIRED)인데 이번 요청의 환불이 성공했으면 환불 완료로 올린다.
+     * 환불 완료 기록은 이후 실패 관측으로 되돌리지 않는다.
      * cancelPendingOrder면 결제 대기 중인 주문을 취소한다(금액이 다른 결제가 들어온 주문).
      */
     @Transactional
     public Payment recordRefund(Order order, String paymentUid, long amount, boolean refunded, boolean cancelPendingOrder) {
         Optional<Payment> existing = paymentRepository.findByUid(paymentUid);
         if (existing.isPresent()) {
-            return existing.get();
+            Payment recorded = existing.get();
+            if (refunded && recorded.getStatus() == PaymentStatus.REFUND_REQUIRED) {
+                recorded.setStatus(PaymentStatus.REFUNDED);
+                return paymentRepository.saveAndFlush(recorded);
+            }
+            return recorded;
         }
         if (cancelPendingOrder) {
             orderRepository.changeStatus(order.getId(), OrderStatus.PENDING, OrderStatus.CANCELLED);

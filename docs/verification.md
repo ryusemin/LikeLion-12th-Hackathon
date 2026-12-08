@@ -258,15 +258,17 @@ ALTER TABLE t_daily_diet MODIFY user_email VARCHAR(254);
   - 마이그레이션: `docs/development.md`에 중복 점검 → 기존 기록 채우기 → 유일 제약 순서를 적었다.
   - 제외: 웹훅, 자동 재시도 스케줄러, 관리자 환불 화면, 빈 리뷰 평점(#31), 요청 본문이 없을 때 500(전역 예외 처리 범위).
 - 테스트:
-  - `PaymentConsistencyTest` 19개(실제 SecurityFilterChain·MockMvc·H2, 아임포트 클라이언트는 Mockito 대체)
+  - `PaymentConsistencyTest` 21개(실제 SecurityFilterChain·MockMvc·H2, 아임포트 클라이언트는 Mockito 대체)
     - 최초 14개는 develop 코드에서 13개가 실패했다. 정상 결제 1개만 통과했다.
     - 실패한 경우는 다른 주문 결제 연결, 동시 8건 중 7건 500, 이중 결제·취소 주문 결제 반영, 금액 불일치 500, 리뷰 실패 500, PG 타임아웃 500 등이다.
     - 독립 리뷰 뒤 5개를 추가했다: PG 환불 성공 + DB 기록 실패, 결제 기록 실패 후 같은 요청 재시도, 이미 취소된 결제의 환불 거절, 다른 주문의 기록된 결제번호, 기존 기록(상태 없음).
-  - 프론트 `DietPaymentComplete.test.js` 5개
+    - CodeRabbit 리뷰 반영으로 2개를 추가했다: 환불 필요 기록 뒤 다른 요청의 환불 성공, 결제 기록을 지운 뒤 재확인. 반영 전 코드(9af7a83)에서 둘 다 실패했다(환불 필요로 남음, 201 대신 502).
+  - 프론트 `DietPaymentComplete.test.js` 7개
     - 최초 4개 중 3개(모바일 서버 확인, 환불 안내, 실패 복귀)는 develop 코드에서 실패했다.
     - 리뷰 반영으로 "다시 확인" 2개를 추가했다.
-- macOS JDK 17 컨테이너(Docker 소켓 연결, `NIMN_REQUIRE_DOCKER_TESTS=true`): `gradlew test bootJar --rerun` 종료 코드 0, 백엔드 테스트 146개 통과·건너뜀 0.
-- Node 24.14.1: `bash scripts/verify.sh frontend` 종료 코드 0(lint 오류 0개·경고 30개, Jest 32개, 빌드 성공).
+    - CodeRabbit 리뷰 반영으로 2개를 추가했다: 성공 응답 본문을 받지 못하면 다시 확인 버튼, 다른 탭에서 바뀐 식단 임시 데이터 유지. 반영 전 코드에서 둘 다 실패했다.
+- macOS JDK 17 컨테이너(Docker 소켓 연결, `NIMN_REQUIRE_DOCKER_TESTS=true`): `gradlew test bootJar --rerun` 종료 코드 0, 백엔드 테스트 148개 통과·건너뜀 0.
+- Node 24.14.1: `bash scripts/verify.sh frontend` 종료 코드 0(lint 오류 0개·경고 30개, Jest 34개, 빌드 성공). CodeRabbit 리뷰 반영 뒤 다시 실행한 결과다.
 - Docker 실제 확인(dev, 현재 소스로 이미지 재빌드):
   - 스키마:
     - 기존 `t_payment`에 `order_id`·`status enum` 열이 추가됐다.
@@ -290,6 +292,10 @@ ALTER TABLE t_daily_diet MODIFY user_email VARCHAR(254);
     - PC에서 확인이 일시 실패하면 안내 문구가 새 주문 결제를 유도하던 문제(Important): 확인 화면으로 보내고 "다시 확인" 버튼을 넣었다.
     - Minor: 동시 환불 경합의 오탐(PG 재조회), 결제 기록 merge 덮어쓰기 방지, 테스트 보강, 삭제 API 주의 문구, 운영 문서.
   - 남긴 것:
-    - 기록을 지운 뒤 같은 결제를 다시 확인하면 이중 결제로 보고 환불한다(Swagger에 주의 문구).
     - 요청 본문이 없으면 500이다.
+- CodeRabbit 리뷰(PR #36) 4건 반영:
+  - 같은 결제의 두 확인 요청 중 한쪽 환불이 실패해 `REFUND_REQUIRED`를 먼저 기록하고 다른 쪽 환불이 성공하면, 기존 기록을 `REFUNDED`로 올린다. `REFUNDED`는 되돌리지 않는다.
+  - 결제 완료 주문의 정상 결제 기록(`PAY_{주문ID}`)이 지워진 뒤 같은 결제를 다시 확인하면 환불하지 않고 기록을 되살린다(경고 로그). 독립 리뷰 때 남겼던 한계를 해소했다.
+  - 프론트: 성공 응답 본문을 읽지 못하면 재확인 가능한 오류로 본다. 식단 임시 데이터는 확인 화면에 들어올 때와 값이 같은 항목만 지운다.
+  - 반영분은 테스트로만 확인했고 Docker 실제 확인은 다시 하지 않았다.
 - 미확인·범위 밖: 실제 PG 결제·환불 호출(테스트 PG 포함), 모바일 기기의 실제 m_redirect 복귀, 운영 MySQL 마이그레이션.

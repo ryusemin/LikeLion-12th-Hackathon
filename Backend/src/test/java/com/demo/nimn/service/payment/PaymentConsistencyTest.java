@@ -436,6 +436,39 @@ class PaymentConsistencyTest {
     }
 
     @Test
+    void laterSuccessfulRefundUpgradesARefundRequiredRecord() {
+        // 동시 요청 A가 환불 실패로 REFUND_REQUIRED를 먼저 기록한 뒤, B의 환불이 성공한 경우.
+        paymentRepository.save(com.demo.nimn.entity.payment.Payment.builder().id("REFUND_imp_race").uid("imp_race")
+                .orderId(order.getId()).purchaser(A).totalPrice(100L).status(PaymentStatus.REFUND_REQUIRED).build());
+
+        assertThat(paymentRecordService.recordRefund(order, "imp_race", 100L, true, true).getStatus())
+                .isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(paymentStatuses()).containsExactly("REFUNDED");
+
+        // 환불 완료 기록은 나중의 실패 관측으로 되돌리지 않는다.
+        assertThat(paymentRecordService.recordRefund(order, "imp_race", 100L, false, true).getStatus())
+                .isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(paymentStatuses()).containsExactly("REFUNDED");
+    }
+
+    @Test
+    void reconfirmingAfterThePaidRecordWasDeletedRestoresItInsteadOfRefunding() throws Exception {
+        pg("imp_ok", order.getId(), "paid", PRICE, "KRW");
+        pay("imp_ok", order.getId()).andExpect(status().isCreated());
+        paymentRepository.deleteById("PAY_" + order.getId());
+
+        pay("imp_ok", order.getId())
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value("PAY_" + order.getId()))
+                .andExpect(jsonPath("$.status").value("PAID"));
+
+        verify(iamportClient, never()).cancelPaymentByImpUid(any());
+        assertThat(orderStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(paymentStatuses()).containsExactly("PAID");
+        assertThat(dailyDietReviewRepository.count()).isEqualTo(2);
+    }
+
+    @Test
     void legacyPaymentWithoutStatusIsShownAsPaid() throws Exception {
         paymentRepository.save(com.demo.nimn.entity.payment.Payment.builder().id("PAY_LEGACY").uid("imp_legacy")
                 .purchaser(A).totalPrice(PRICE).build());

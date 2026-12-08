@@ -110,6 +110,25 @@ public class PaymentServiceImpl implements PaymentService {
         if (recorded.isPresent()) {
             return replay(recorded.get(), order);
         }
+        // 결제 완료 주문인데 정상 결제 기록이 없으면 기록이 지워진 것이다. 이 결제를 환불하지 않고 기록을 되살린다.
+        Optional<Payment> restored;
+        try {
+            restored = paymentRecordService.restoreDeletedPaid(order, paymentUid, amount);
+        } catch (DataIntegrityViolationException e) {
+            // 다른 요청이 먼저 기록을 되살렸다. 같은 결제번호면 그 결과를 따르고, 아니면 아래에서 이중 결제로 처리한다.
+            recorded = paymentRepository.findByUid(paymentUid);
+            if (recorded.isPresent()) {
+                return replay(recorded.get(), order);
+            }
+            restored = Optional.empty();
+        } catch (RuntimeException e) {
+            logger.error("지워진 결제 기록 복원 실패, 재확인 필요: uid={}, order={}", paymentUid, order.getId(), e);
+            throw new CustomException(ErrorCode.PAYMENT_RECORD_FAILED);
+        }
+        if (restored.isPresent()) {
+            logger.warn("지워진 결제 기록을 다시 만듦: uid={}, order={}", paymentUid, order.getId());
+            return convertToPaymentDTO(restored.get());
+        }
         logger.warn("결제 대기 중이 아닌 주문에 결제가 들어옴: order={}", order.getId());
         return refundAndRecord(order, paymentUid, amount, false);
     }
@@ -141,13 +160,25 @@ public class PaymentServiceImpl implements PaymentService {
         try {
             record = paymentRecordService.recordRefund(order, paymentUid, amount, refunded, cancelPendingOrder);
         } catch (DataIntegrityViolationException e) {
-            record = recordedOrThrow(paymentUid, e);
+            // 같은 결제번호가 동시에 기록됐다. 다시 기록하면 기존 기록을 찾아 이번 환불 결과를 반영한다.
+            record = recordRefundAfterConflict(order, paymentUid, amount, refunded, cancelPendingOrder, e);
         } catch (RuntimeException e) {
             // PG 환불은 이미 처리(또는 실패)됐는데 기록이 남지 않았다. 다시 요청해도 PG 상태로는 알 수 없으므로 로그로 수동 대조한다.
             logger.error("PG 환불 처리 후 DB 기록 실패, 수동 대조 필요: uid={}, order={}, refunded={}", paymentUid, order.getId(), refunded, e);
             throw new CustomException(ErrorCode.PAYMENT_RECORD_FAILED);
         }
         return replay(record, order);
+    }
+
+    private Payment recordRefundAfterConflict(Order order, String paymentUid, long amount, boolean refunded,
+                                              boolean cancelPendingOrder, DataIntegrityViolationException conflict) {
+        try {
+            return paymentRecordService.recordRefund(order, paymentUid, amount, refunded, cancelPendingOrder);
+        } catch (RuntimeException e) {
+            logger.error("PG 환불 처리 후 DB 기록 실패, 수동 대조 필요: uid={}, order={}, refunded={}", paymentUid, order.getId(), refunded, e);
+            conflict.addSuppressed(e);
+            throw new CustomException(ErrorCode.PAYMENT_RECORD_FAILED);
+        }
     }
 
     private boolean refund(String paymentUid) {

@@ -111,7 +111,7 @@ public class PaymentController {
     }
 
     @Operation(summary = "결제 내역 삭제", description = "특정 결제 내역을 삭제합니다.\n\n아임포트와 연동된 실제 결제 취소는 동작하지 않습니다. "
-            + "결제된 주문의 기록을 지운 뒤 같은 결제 UID로 결제 확인을 다시 요청하면 이중 결제로 보아 환불하므로 주의합니다.")
+            + "결제된 주문의 정상 결제 기록을 지운 뒤 결제 확인이 다시 들어오면 환불하지 않고 기록을 다시 만듭니다.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",

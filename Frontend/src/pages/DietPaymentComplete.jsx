@@ -18,6 +18,9 @@ function readPaymentResult(location) {
     return { failed: '결제 정보를 찾을 수 없습니다. 주문 내역을 확인해주세요.' };
 }
 
+// 결제가 확인되면 지우는 식단 선택 임시 데이터.
+const MEAL_DRAFT_KEYS = ["Meal", "checkMealLoad", "scrollIndex"];
+
 function DietPaymentComplete() {
     const navigate = useNavigate();
     const location = useLocation();
@@ -27,6 +30,8 @@ function DietPaymentComplete() {
     // "결제 다시 확인"을 누를 때마다 1씩 올려 확인을 다시 요청한다.
     const [attempt, setAttempt] = useState(0);
     const verifiedAttempt = useRef(-1);
+    // 화면에 들어올 때의 식단 임시 데이터. 확인을 기다리는 동안 다른 탭에서 새로 고른 식단은 지우지 않으려고 비교한다.
+    const [mealDraftAtEntry] = useState(() => Object.fromEntries(MEAL_DRAFT_KEYS.map((key) => [key, localStorage.getItem(key)])));
 
     // 서버가 같은 결제의 재요청에 같은 결과를 주므로 다시 불러도 안전하다. StrictMode의 effect 재실행에는 한 번만 보낸다.
     useEffect(() => {
@@ -49,12 +54,12 @@ function DietPaymentComplete() {
 
     useEffect(() => {
         if (!payment) return;
-        // 결제가 확인된 뒤에만 선택한 식단 임시 데이터를 정리한다.
-        localStorage.removeItem("Meal");
-        localStorage.removeItem("checkMealLoad");
-        localStorage.removeItem("scrollIndex");
+        // 결제가 확인된 뒤에만, 들어올 때와 같은 값인 식단 임시 데이터를 정리한다.
+        MEAL_DRAFT_KEYS.forEach((key) => {
+            if (localStorage.getItem(key) === mealDraftAtEntry[key]) localStorage.removeItem(key);
+        });
         localStorage.setItem("isPay", "true");
-    }, [payment]);
+    }, [payment, mealDraftAtEntry]);
 
     const orderDetails = payment && {
         startDate: JSON.parse(localStorage.getItem("startDate")),

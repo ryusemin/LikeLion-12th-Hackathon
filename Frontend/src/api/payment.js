@@ -47,7 +47,13 @@ export async function verifyPayment(paymentUid, orderId) {
     throw new PaymentVerificationError(body.code, message, retryable);
   }
 
-  const payment = await response.json();
+  let payment;
+  try {
+    payment = await response.json();
+  } catch (bodyError) {
+    // 서버는 결제를 반영하고 응답했는데 본문을 받는 중 연결이 끊겼을 수 있다. 같은 결제를 다시 확인하면 기록된 결과를 받는다.
+    throw new PaymentVerificationError(undefined, '결제 확인 응답을 받지 못했습니다. 새로 결제하지 말고 결제를 다시 확인해주세요.', true);
+  }
   if (!payment || !payment.id) {
     throw new PaymentVerificationError(undefined, '결제 확인 응답을 처리하지 못했습니다. 주문 내역을 확인해주세요.', false);
   }

@@ -83,3 +83,26 @@ test('환불처럼 다시 확인해도 바뀌지 않는 결과에는 다시 확�
   expect(await screen.findByText('결제를 확인하지 못했습니다')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '결제 다시 확인' })).not.toBeInTheDocument();
 });
+
+test('성공 응답의 본문을 받지 못하면 같은 결제를 다시 확인할 수 있다', async () => {
+  paymentResponse = () => Promise.resolve({ ok: true, status: 201, json: () => Promise.reject(new TypeError('network')) });
+
+  renderAt('/dietpaymentcomplete?imp_uid=imp_123&merchant_uid=ORDER1');
+
+  expect(await screen.findByText(/새로 결제하지 말고/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '결제 다시 확인' })).toBeInTheDocument();
+});
+
+test('결제 확인을 기다리는 동안 다른 탭에서 새로 고른 식단은 지우지 않는다', async () => {
+  let resolvePayment;
+  paymentResponse = () => new Promise((resolve) => { resolvePayment = resolve; });
+
+  renderAt('/dietpaymentcomplete?imp_uid=imp_123&merchant_uid=ORDER1');
+  await waitFor(() => expect(paymentCalls()).toHaveLength(1));
+  localStorage.setItem('Meal', '[{"day":"new"}]');
+  resolvePayment({ ok: true, status: 201, json: () => Promise.resolve({ id: 'PAY_ORDER1', totalPrice: 7000, status: 'PAID' }) });
+
+  expect(await screen.findByText('결제 완료!')).toBeInTheDocument();
+  await waitFor(() => expect(localStorage.getItem('isPay')).toBe('true'));
+  expect(localStorage.getItem('Meal')).toBe('[{"day":"new"}]');
+});
