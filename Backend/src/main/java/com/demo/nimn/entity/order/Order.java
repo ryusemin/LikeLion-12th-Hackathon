@@ -63,14 +63,5 @@ public class Order {
         }
     }
 
-    public void pay() {
-        this.status = OrderStatus.PAID;
-    }
-
-    public void cancel() {
-        if (this.status == OrderStatus.PAID) {
-            throw new IllegalStateException("이미 결제된 주문은 취소할 수 없습니다.");
-        }
-        this.status = OrderStatus.CANCELLED;
-    }
+    // 주문 상태는 OrderRepository.changeStatus로만 바꾼다. 현재 상태를 조건으로 걸어 동시 요청에도 한 번만 바뀐다 (#12).
 }

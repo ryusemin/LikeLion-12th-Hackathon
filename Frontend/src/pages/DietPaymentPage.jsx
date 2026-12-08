@@ -49,61 +49,14 @@ function DietPaymentPage() {
         }));
     };
 
-    const onVerification = async (response, orderId) => {
+    // 결제창이 닫히면 모바일 복귀와 같은 확인 화면으로 보낸다. 확인 화면이 서버 검증·재확인을 맡아,
+    // 확인이 일시적으로 실패해도 이 화면에서 새 주문으로 다시 결제하게 되지 않는다 (#12).
+    const onVerification = (response, orderId) => {
         if (response.error_code != null) {
             return alert(`결제에 실패하였습니다. 에러 내용: ${response.error_msg}`);
         }
-
-        try {
-            const paymentRequestData = {
-                paymentUid: response.imp_uid,
-                orderId: String(orderId)
-            };
-
-            const paymentResponse = await apiFetch('/api/payment', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                credentials: 'include',
-                body: JSON.stringify(paymentRequestData),
-            });
-
-            if (!paymentResponse.ok) {
-                if (paymentResponse.status === 500) {
-                    alert('결제 검증 중 서버 오류가 발생했습니다. 고객센터로 문의해주세요.');
-                } else {
-                    alert(`결제 내역 생성에 실패했습니다. 상태 코드: ${paymentResponse.status}`);
-                }
-                return;
-            }
-
-            const responseText = await paymentResponse.text();
-            let paymentData;
-            try {
-                paymentData = JSON.parse(responseText);
-            } catch (parseError) {
-                alert('서버 응답을 처리하는 중 오류가 발생했습니다.');
-                return;
-            }
-
-            const paymentId = paymentData.id;
-            if (!paymentId) {
-                throw new Error('결제 내역 생성 중 오류가 발생했습니다. paymentId를 찾을 수 없습니다.');
-            }
-            
-            navigate(`/dietpaymentcomplete`, { 
-                state: { 
-                    imp_uid: response.imp_uid, 
-                    merchant_uid: response.merchant_uid,
-                    paymentId: paymentId,
-                    totalPrice: paymentData.totalPrice
-                } 
-            });
-
-        } catch (error) {
-            alert(`결제 내역 생성 중 오류가 발생했습니다. ${error.message}`);
-        }
+        const query = new URLSearchParams({ imp_uid: response.imp_uid, merchant_uid: String(orderId) });
+        navigate(`/dietpaymentcomplete?${query.toString()}`, { replace: true });
     };
 
     const requestPay = async () => {

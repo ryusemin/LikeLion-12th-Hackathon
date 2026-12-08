@@ -18,6 +18,7 @@
 - 서버는 Refresh마다 Refresh Token을 교체하고 이전 토큰 재사용을 세션 탈취로 보아 폐기한다. 재발급 요청을 직접 추가하지 말고 공통 클라이언트를 거친다. 재발급은 브라우저 잠금(Web Locks `nimn-auth-refresh`)으로 탭끼리 한 번에 하나씩 보내고, `REFRESH_TOKEN_ROTATED`를 받으면 최신 쿠키로 한 번 더 보낸다. 재발급이 일시 장애(5xx·네트워크)로 실패하면 Access Token을 지우지 않는다(#11).
 - 인증 연동 변경은 로그인·사용자 조회·재발급·로그아웃·재접속 흐름을 함께 검토한다. 편의를 위해 Access Token을 localStorage에 저장하거나 Refresh Token의 HttpOnly를 해제하지 않는다. JWT payload의 역할은 화면 분기에만 쓰고 권한 판단은 서버가 한다.
 - API·이미지·WebSocket·결제 복귀 주소는 `src/config/endpoints.js`를 통해 환경변수를 사용한다. `npm start`는 `.env.development`, 배포 빌드는 `.env.production`, 테스트는 `.env.test`를 읽는다. 개인 설정은 해당 환경의 `.local` 파일로 덮어쓰며, 테스트 중 네트워크 호출은 대체한다.
+- 결제창이 닫히면 PC·모바일 모두 `/dietpaymentcomplete?imp_uid=..&merchant_uid=..`로 이동하고, 이 화면이 `src/api/payment.js`의 `verifyPayment`로 서버 확인을 요청한다(#12). 확인이 일시 실패(`PAYMENT_GATEWAY_ERROR`·`PAYMENT_RECORD_FAILED`·5xx·네트워크)하면 새 주문으로 다시 결제하게 하지 말고 같은 결제를 다시 확인하게 한다. 결제가 확인된 뒤에만 식단 임시 데이터를 지운다.
 - 알림 WebSocket은 SockJS라 연결 요청에 헤더를 붙일 수 없다. `client.js`의 `authorizeNotificationSocket`을 stompjs `beforeConnect`로 연결해 STOMP CONNECT 헤더에 Access Token을 보낸다. 서버는 토큰으로 사용자를 정하므로 연결 주소·헤더에 이메일을 넣지 않는다. 구독은 `/user/queue/**`만 허용되고 클라이언트 SEND는 거부된다. `webSocketFactory`는 재연결마다 새 SockJS를 만든다. stompjs `debug` 로그는 CONNECT 헤더(토큰)를 콘솔에 찍으므로 켜지 않는다.
 
 ## 실행과 검증

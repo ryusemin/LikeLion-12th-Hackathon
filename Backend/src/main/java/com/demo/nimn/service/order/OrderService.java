@@ -11,7 +11,5 @@ public interface OrderService {
     OrderDTO createOrder(OrderDTO orderDTO);
     Order getOrder(String orderId);
     List<String> getUnpaidPurchasersThisWeek(LocalDateTime startDate, LocalDateTime endDate);
-    void payOrder(String orderId);
-    void cancelOrder(String orderId);
     void deleteOrder(Order order);
 }

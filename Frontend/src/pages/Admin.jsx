@@ -4,6 +4,11 @@ import '../CSS/Admin.css';
 import { useNavigate } from 'react-router-dom';
 import logo from '../images/logo.png';
 
+const PAYMENT_STATUS_LABELS = {
+  REFUNDED: ' (환불 완료)',
+  REFUND_REQUIRED: ' (환불 필요)',
+};
+
 function Admin() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [dietSubTab, setDietSubTab] = useState('create');
@@ -162,7 +167,8 @@ function Admin() {
         id: order.id,
         paymentDate: order.createdAt ? order.createdAt.split('T')[0] : '',
         userName: order.purchaser || '알 수 없음',
-        amount: order.totalPrice ? `${order.totalPrice}원` : '0원',
+        // 환불한 결제·환불이 필요한 결제도 함께 오므로 금액 옆에 상태를 표시한다 (#12).
+        amount: `${order.totalPrice || 0}원${PAYMENT_STATUS_LABELS[order.status] || ''}`,
         weeklyDietId: order.weeklyDietId || '',
         uid: order.uid || ''
       }));

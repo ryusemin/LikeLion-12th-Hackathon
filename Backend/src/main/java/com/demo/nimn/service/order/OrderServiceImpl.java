@@ -67,20 +67,6 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
-    public void payOrder(String orderId) {
-        Order order = getOrder(orderId);
-        order.pay();
-        orderRepository.save(order);
-    }
-
-    @Override
-    public void cancelOrder(String orderId) {
-        Order order = getOrder(orderId);
-        order.cancel();
-        orderRepository.save(order);
-    }
-
-    @Override
     public void deleteOrder(Order order) {
         orderRepository.delete(order);
     }
