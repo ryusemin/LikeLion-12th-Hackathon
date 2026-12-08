@@ -78,8 +78,32 @@ jobs:
         env:
           DISABLE_ESLINT_PLUGIN: 'true'
         run: npm run build
-      - name: Install test browser
-        run: npx playwright install --with-deps chromium
+
+  frontend-browser:
+    name: Frontend browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Chromium과 시스템 패키지가 들어 있는 공식 이미지라 느린 Ubuntu 미러에서 받지 않는다(#44).
+    # 태그는 Frontend/package-lock.json의 @playwright/test 버전과 같아야 한다. Playwright를 올리면 함께 올린다.
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --user 1001
+    env:
+      CI: 'true'
+    defaults:
+      run:
+        working-directory: Frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: Frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
       - name: Browser smoke tests (mock API)
         run: npm run test:e2e
       - name: Upload browser reports
