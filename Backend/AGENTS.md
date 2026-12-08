@@ -23,7 +23,7 @@
 - 쿠키를 변경하면 발급·갱신·삭제의 Path·Domain과 HttpOnly·Secure·SameSite, CSRF 및 프론트 credentials 설정을 함께 검토한다.
 - MVC 업무 예외는 기존 `CustomException`, `ErrorCode`, `ErrorResponse`, `GlobalExceptionHandler`를 우선 활용한다. 클라이언트에 내부 예외 메시지나 스택을 노출하지 않는다.
 - `@RestControllerAdvice`가 앞단 Security 필터의 예외까지 처리한다고 가정하지 않는다. 필터 실패 응답은 해당 필터 또는 Spring Security 예외 처리 경로에서 확인한다.
-- 결제 확인(`PaymentServiceImpl`)은 트랜잭션 없이 PG를 조회·환불하고, DB 반영은 `PaymentRecordService`의 짧은 트랜잭션으로 한다(#12). PG 주문번호(`merchant_uid`)·상태·금액·통화(KRW)를 서버 주문과 대조하며, 주문번호가 다르면 남의 결제일 수 있어 환불하지 않는다. 주문 상태는 `OrderRepository.changeStatus`로 현재 상태를 조건으로 걸어 바꾸고, 결제 `uid`는 유일 제약(`uk_payment_uid`)이다. 같은 `uid` 재요청은 PG를 다시 부르지 않고 기록된 결과를 돌려준다. 금액이 다르거나 이미 결제·취소된 주문의 결제는 환불해 `REFUNDED`(실패하면 `REFUND_REQUIRED`)로 기록하고, 회원 결제 목록에는 `PAID`만 보인다. 리뷰 생성은 결제 커밋 뒤 별도 트랜잭션이라 실패해도 결제는 남는다. PG 처리 뒤 DB 기록이 실패하면 500 `PAYMENT_RECORD_FAILED`와 수동 대조용 로그를 남긴다. 기존 DB 반영 절차는 `docs/development.md`에 있다. `PaymentConsistencyTest`에 PG 대체 클라이언트로 검사를 넣는다.
+- 결제 확인(`PaymentServiceImpl`)은 트랜잭션 없이 PG를 조회·환불하고, DB 반영은 `PaymentRecordService`의 짧은 트랜잭션으로 한다(#12). PG 주문번호(`merchant_uid`)·상태·금액·통화를 서버 주문과 대조하고, 주문번호가 다르면 남의 결제일 수 있어 환불하지 않는다. 주문 상태는 `OrderRepository.changeStatus`로 현재 상태를 조건으로 걸어 바꾸고, 같은 결제 `uid`의 재요청은 PG를 다시 부르지 않고 기록된 결과를 돌려준다. PG에서 돈이 오간 뒤 DB 기록이 실패하면 응답과 로그로 흔적을 남긴다. `PaymentConsistencyTest`에 PG 대체 클라이언트로 검사를 넣는다.
 - 이메일 인증 성공은 가입·비밀번호 재설정 API에서 서버가 검증해야 한다. 프론트에서 인증 화면을 거쳤다는 사실을 서버 검증의 대체로 삼지 않는다. 인증번호와 인증 성공 증명(`EmailVerificationService`)은 Redis에 email·목적(`SIGNUP`·`PASSWORD_RESET`)별로 저장하며, 가입·재설정 API는 증명 토큰을 소비한 뒤에만 진행한다.
 
 ## 실행과 검증
