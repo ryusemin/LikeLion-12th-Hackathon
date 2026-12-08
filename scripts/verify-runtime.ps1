@@ -10,7 +10,7 @@ try {
     $json = ($output | Out-String).Trim()
     $services = if ($json.StartsWith('[')) { @($json | ConvertFrom-Json) }
                 else { @($output | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json }) }
-    foreach ($name in @('frontend', 'backend', 'mysql', 'redis')) {
+    foreach ($name in @('frontend', 'backend', 'mysql', 'redis', 'mailpit')) {
         $instances = @($services | Where-Object { $_.Service -eq $name })
         if ($instances.Count -ne 1 -or $instances[0].State -ne 'running' -or $instances[0].Health -ne 'healthy') {
             throw "서비스가 실행 중이거나 healthy 상태가 아닙니다: $name. docs/docker-development.md를 확인해주세요."

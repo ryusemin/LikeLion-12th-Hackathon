@@ -15,7 +15,7 @@ docker compose config --quiet || fail 'Docker Compose 설정을 확인해주세�
 services="$(docker compose ps --all --format '{{.Service}}	{{.State}}	{{.Health}}')" \
     || fail 'Docker Compose 상태를 조회하지 못했습니다.'
 
-for name in frontend backend mysql redis; do
+for name in frontend backend mysql redis mailpit; do
     instances="$(printf '%s\n' "$services" | awk -F '\t' -v name="$name" '$1 == name' || true)"
     count="$(printf '%s' "$instances" | grep -c . || true)"
     if [ "$count" -ne 1 ] || [ "$instances" != "$name	running	healthy" ]; then

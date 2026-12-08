@@ -14,7 +14,7 @@ if [ "$1 $2" != 'compose ps' ]; then
     echo "상태 확인 이후 명령을 실행하면 안 됩니다: $*" >> "$FAKE_CALL_LOG"
     exit 1
 fi
-for service in frontend backend mysql redis; do
+for service in frontend backend mysql redis mailpit; do
     [ "$service" = "$MISSING_SERVICE" ] && continue
     health=healthy
     [ "$service" = "$UNHEALTHY_SERVICE" ] && health=unhealthy

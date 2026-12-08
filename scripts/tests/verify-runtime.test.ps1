@@ -7,7 +7,7 @@ function docker {
     $global:LASTEXITCODE = 0
     if ($args[0] -eq 'compose' -and $args[1] -eq 'config') { return }
     if ($args[0] -ne 'compose' -or $args[1] -ne 'ps') { throw "상태 확인 이후 명령을 실행하면 안 됩니다: $($args -join ' ')" }
-    $services = @('frontend', 'backend', 'mysql', 'redis') | ForEach-Object {
+    $services = @('frontend', 'backend', 'mysql', 'redis', 'mailpit') | ForEach-Object {
         if ($_ -ne $missingService) {
             @{ Service = $_; State = 'running'; Health = $(if ($_ -eq $unhealthyService) { 'unhealthy' } else { 'healthy' }) }
         }
