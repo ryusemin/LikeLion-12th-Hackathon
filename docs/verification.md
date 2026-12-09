@@ -324,3 +324,14 @@ ALTER TABLE t_daily_diet MODIFY user_email VARCHAR(254);
   - 확인 후 테스트 메일과 Redis의 인증 키를 지웠다.
 - 미확인: Windows PowerShell의 `verify-runtime.ps1`과 그 테스트는 실행하지 않았다(macOS에 pwsh 없음). 실제 Gmail SMTP 발송은 범위 밖이다.
 - 따로 남긴 문제: 예상 못한 오류가 로그 없이 500으로만 응답돼 원인을 찾기 어렵다(#39).
+
+## 예상 못한 오류의 서버 로그 기록 (#39, 2026-12-09)
+
+- 문제: `GlobalExceptionHandler.handleException`이 예상 못한 예외를 500 `INTERNAL_SERVER_ERROR`로만 응답하고 로그를 남기지 않았다. Docker 로컬의 메일 발송 실패(#38)도 백엔드 로그가 비어 있어 원인을 설정·요청부터 하나씩 확인해야 했다.
+- 범위: 예상 못한 예외를 ERROR로 로그에 남긴다. 메시지는 `처리되지 않은 예외: {메서드} {경로}`이고 예외와 스택을 함께 남긴다. 쿼리 문자열·요청 본문·헤더는 토큰·인증번호가 들어올 수 있어 남기지 않는다. 응답 형식과 `CustomException` 처리는 바꾸지 않았다.
+- 테스트: `GlobalExceptionHandlerLoggingTest` 2개(SpringBootTest·MockMvc, 실제 Security 필터 체인, `OutputCaptureExtension`).
+  - 예상 못한 예외: 응답은 기존 500 형식이고, 로그에 요청 메서드·경로, 예외 종류·메시지, 스택이 남는다. 쿼리 값과 요청 본문의 이메일은 로그에 없다. 수정 전 코드에서 실패했다(로그 없음).
+  - 업무 예외(`CustomException`): 429 응답이고 "처리되지 않은 예외" 로그가 없다(수정 전후 모두 통과하는 고정 검사).
+- macOS JDK 17 컨테이너(Docker 소켓 연결, `NIMN_REQUIRE_DOCKER_TESTS=true`): `gradlew test bootJar --rerun` 종료 코드 0, 백엔드 테스트 150개 통과·건너뜀 0.
+- Docker 실제 확인(백엔드 재빌드): Mailpit을 잠시 멈추고 `POST /api/email/send?token=…`을 보내 500을 받았다. 로그에 `처리되지 않은 예외: POST /api/email/send`, `MailSendException`(mailpit:1025 연결 실패), `MailService.sendCode`부터의 스택이 남았고, 쿼리 값과 이메일은 없었다. 확인 후 Mailpit을 다시 켰다.
+- 발견한 기존 문제(이번 범위 밖): Spring이 클라이언트 오류로 던지는 예외도 이 처리기로 들어와 500이 된다. 예: 필수 파라미터 없는 `GET /api/users/isExist`, 본문 없는 `POST /api/email/send`. 이번 수정 뒤에는 이 요청들도 ERROR 로그로 남는다. 4xx로 바꾸는 것은 응답 동작 변경이라 별도로 다룬다.
