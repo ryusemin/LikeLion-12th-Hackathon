@@ -3,6 +3,8 @@ package com.demo.nimn.controller.image;
 import com.demo.nimn.service.image.ImageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +25,10 @@ public class ImageController {
     }
 
     @Operation(summary = "이미지 업로드", description = "새로운 이미지를 업로드하여 저장합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "저장한 이미지의 경로(/api/image/{id})"),
+            @ApiResponse(responseCode = "413", description = "파일 10MB 또는 요청 15MB 제한 초과 (PAYLOAD_TOO_LARGE)")
+    })
     @PostMapping("")
     public ResponseEntity<String> uploadImage(
             @Parameter(description = "업로드할 이미지 파일", required = true)
@@ -43,6 +49,10 @@ public class ImageController {
     }
 
     @Operation(summary = "이미지 수정", description = "기존 이미지를 새로운 이미지로 교체합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "저장한 이미지의 경로(/api/image/{id})"),
+            @ApiResponse(responseCode = "413", description = "파일 10MB 또는 요청 15MB 제한 초과 (PAYLOAD_TOO_LARGE)")
+    })
     @PutMapping("/{imageId}")
     public ResponseEntity<String> updateImage(
             @Parameter(description = "수정할 이미지 ID", required = true, example = "1")

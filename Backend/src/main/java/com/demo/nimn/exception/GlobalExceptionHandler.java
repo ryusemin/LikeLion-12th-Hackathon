@@ -16,6 +16,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -64,6 +65,13 @@ public class GlobalExceptionHandler {
                                                                      HttpServletRequest request) {
         logClientError(e, request);
         return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    // 업로드 크기 제한 초과(#49). 컨트롤러에 닿기 전, 멀티파트를 읽을 때 난다.
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> handleUploadTooLarge(MaxUploadSizeExceededException e, HttpServletRequest request) {
+        logClientError(e, request);
+        return respond(ErrorCode.PAYLOAD_TOO_LARGE);
     }
 
     // 없는 경로. 비로그인 요청은 Security 인가에서 먼저 401로 끝나므로 여기에는 로그인한 요청만 온다.

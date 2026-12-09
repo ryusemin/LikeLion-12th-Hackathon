@@ -355,3 +355,29 @@ ALTER TABLE t_daily_diet MODIFY user_email VARCHAR(254);
   - 로그에는 WARN 한 줄씩만 남았다.
 - 프론트 영향: 500 상태를 직접 비교하는 곳은 결제 확인(`api/payment.js`)의 "코드 없는 5xx는 다시 확인 가능" 처리뿐이다. 새 4xx 응답에는 항상 `code`가 있어 이 분기에 해당하지 않는다.
 - 남은 한계: 업로드 크기 초과(`MaxUploadSizeExceededException`)와 응답 형식 협상 실패(406)는 이번 범위에 넣지 않아 여전히 500이다. Swagger의 엔드포인트별 400·405·415 설명은 추가하지 않았다.
+
+## 업로드 크기 초과의 413 응답 (#49, 2026-12-09)
+
+- 문제: 업로드 크기 제한(`spring.servlet.multipart.max-file-size=10MB`, `max-request-size=15MB`)을 넘는 이미지 업로드·수정 요청(관리자 전용)에서 두 가지가 잘못됐다.
+  - `MaxUploadSizeExceededException`이 `@ExceptionHandler(Exception.class)`로 가서 500과 ERROR 로그·스택으로 남았다.
+  - 요청 제한(15MB)을 넘는 경우에는 Tomcat이 남은 본문을 읽어 버리는 한도(`max-swallow-size`, 기본 2MB)를 넘어 연결을 끊었다. 클라이언트는 응답을 받지 못했다(테스트에서 `IOException: chunked transfer encoding`).
+- 변경:
+  - `MaxUploadSizeExceededException`을 413 `PAYLOAD_TOO_LARGE`와 공통 `ErrorResponse` 형식으로 응답한다. 메시지는 "파일이 너무 큽니다. 이미지는 10MB 이하로 올려주세요."이다. 로그는 #47과 같이 WARN 한 줄이다.
+  - `server.tomcat.max-swallow-size=20MB`로 바꿔, 요청 제한을 조금 넘는 요청도 응답을 받게 했다.
+  - 이미지 업로드·수정 API의 Swagger 응답에 200·413을 적었다. `@ApiResponse`를 하나만 넣으면 기본 200 응답이 문서에서 빠져서 200도 함께 적었다.
+- 테스트: `UploadSizeLimitTest` 3개. MockMvc는 멀티파트 크기 검사를 거치지 않아서, 실제 Tomcat 포트(`RANDOM_PORT`)와 관리자 Access Token, 운영과 같은 크기 설정으로 보낸다.
+  - 파일 11MB → 413
+  - 요청 16MB → 413
+  - 1KB 정상 업로드 → 200
+  - 413 경우에는 "처리되지 않은 예외" 로그가 없다.
+  - 수정 전 코드에서는 11MB가 500, 16MB가 연결 오류로 실패했다. `max-swallow-size`만 기본값(2MB)으로 되돌리면 16MB 테스트만 다시 연결 오류로 실패했다. 이 설정이 실제로 필요함을 확인한 것이다.
+- macOS JDK 17 컨테이너(Docker 소켓 연결, `NIMN_REQUIRE_DOCKER_TESTS=true`): `gradlew test bootJar --rerun` 종료 코드 0, 백엔드 테스트 160개 통과·건너뜀 0. Swagger 200 응답을 보완한 뒤에는 Docker 백엔드 재빌드와 아래 실제 확인만 다시 했다.
+- Docker 실제 확인(백엔드 재빌드):
+  - 임시 계정 준비: Mailpit 인증으로 가입하고 DB에서 관리자 권한을 준 뒤 로그인했다.
+  - 1KB → 200, 11MB·16MB `POST /api/image` → 413, 16MB `PUT /api/image/1` → 413. 로그에는 WARN 한 줄씩만 남았다.
+  - `/api-docs`에서 업로드·수정이 200·413을 갖는 것을 확인했다.
+  - 확인 후 임시 계정, 업로드 이미지, Redis 키, Mailpit 메일을 지웠다.
+- 남은 한계:
+  - 20MB를 넘게 남은 요청은 여전히 연결이 끊긴다.
+  - 배포에서 nginx 같은 프록시를 앞에 두면 그쪽 본문 제한(`client_max_body_size`, 기본 1MB)이 먼저 적용된다. 현재 백엔드 배포는 프록시 없이 `java -jar`이고 배포가 멈춰 있어 확인하지 않았다.
+  - 406(응답 형식 협상 실패)은 여전히 500이다.
