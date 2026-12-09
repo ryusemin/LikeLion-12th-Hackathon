@@ -5,8 +5,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -57,7 +59,15 @@ public class GlobalExceptionHandler {
         if (e.getSupportedHttpMethods() != null) {
             builder.allow(e.getSupportedHttpMethods().toArray(HttpMethod[]::new));
         }
-        return builder.body(body(ErrorCode.METHOD_NOT_ALLOWED));
+        return builder.contentType(MediaType.APPLICATION_JSON).body(body(ErrorCode.METHOD_NOT_ALLOWED));
+    }
+
+    // Accept에 맞는 응답 형식이 없다(#51). 응답 본문은 아래 respond()처럼 JSON으로 고정해 보낸다.
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<ErrorResponse> handleNotAcceptable(HttpMediaTypeNotAcceptableException e,
+                                                             HttpServletRequest request) {
+        logClientError(e, request);
+        return respond(ErrorCode.NOT_ACCEPTABLE);
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
@@ -91,6 +101,7 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(ErrorCode.INTERNAL_SERVER_ERROR.getStatus())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ErrorResponse.builder()
                         .status(500)
                         .message("서버 내부 오류")
@@ -104,8 +115,10 @@ public class GlobalExceptionHandler {
         log.warn("잘못된 요청: {} {} ({})", request.getMethod(), request.getRequestURI(), e.getClass().getSimpleName());
     }
 
+    // 오류 응답은 Content-Type을 JSON으로 고정한다. 정하지 않으면 요청의 Accept(예: <img>의 image/*)나
+    // 핸들러의 produces와 맞춰 보려다 실패해, 본문 없는 응답이나 Servlet 예외로 바뀐다(#51).
     private static ResponseEntity<ErrorResponse> respond(ErrorCode errorCode) {
-        return ResponseEntity.status(errorCode.getStatus()).body(body(errorCode));
+        return ResponseEntity.status(errorCode.getStatus()).contentType(MediaType.APPLICATION_JSON).body(body(errorCode));
     }
 
     private static ErrorResponse body(ErrorCode errorCode) {
