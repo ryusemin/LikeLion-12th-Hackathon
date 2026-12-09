@@ -174,4 +174,32 @@ class GlobalExceptionHandlerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
     }
+
+    @Test
+    void unacceptableResponseTypeIs406WithoutServerErrorLog(CapturedOutput output) throws Exception {
+        // 클라이언트가 JSON을 받지 않는다고 해도 오류 본문은 JSON으로 보낸다(오류 응답은 Accept를 무시할 수 있다) (#51).
+        for (MediaType accept : new MediaType[]{MediaType.IMAGE_PNG, MediaType.APPLICATION_XML}) {
+            mockMvc.perform(get("/api/users/isExist").queryParam("email", EMAIL).accept(accept))
+                    .andExpect(status().isNotAcceptable())
+                    .andExpect(jsonPath("$.status").value(406))
+                    .andExpect(jsonPath("$.code").value("NOT_ACCEPTABLE"));
+        }
+
+        assertThat(output.getAll())
+                .doesNotContain("처리되지 않은 예외")
+                .doesNotContain("Failure in @ExceptionHandler");
+    }
+
+    @Test
+    void errorBodyIsWrittenEvenWhenTheClientDoesNotAcceptJson(CapturedOutput output) throws Exception {
+        doThrow(new IllegalStateException("boom")).when(emailVerificationService).sendCode(EMAIL, SIGNUP);
+
+        mockMvc.perform(post("/api/email/send").accept(MediaType.IMAGE_PNG)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + EMAIL + "\",\"purpose\":\"SIGNUP\"}"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+
+        assertThat(output.getAll()).doesNotContain("Failure in @ExceptionHandler");
+    }
 }

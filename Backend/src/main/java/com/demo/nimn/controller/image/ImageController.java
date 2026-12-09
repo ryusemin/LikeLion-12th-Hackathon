@@ -39,6 +39,10 @@ public class ImageController {
     }
 
     @Operation(summary = "이미지 다운로드", description = "ID를 통해 저장된 이미지를 다운로드합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "이미지 바이트"),
+            @ApiResponse(responseCode = "404", description = "없는 이미지 (RESOURCE_NOT_FOUND)")
+    })
     @GetMapping(value = "/{imageId}", produces = {MediaType.IMAGE_JPEG_VALUE, MediaType.IMAGE_PNG_VALUE})
     public ResponseEntity<byte[]> downloadImage(
             @Parameter(description = "다운로드할 이미지 ID", required = true, example = "1")
@@ -51,6 +55,7 @@ public class ImageController {
     @Operation(summary = "이미지 수정", description = "기존 이미지를 새로운 이미지로 교체합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "저장한 이미지의 경로(/api/image/{id})"),
+            @ApiResponse(responseCode = "404", description = "없는 이미지 (RESOURCE_NOT_FOUND)"),
             @ApiResponse(responseCode = "413", description = "파일 10MB 또는 요청 15MB 제한 초과 (PAYLOAD_TOO_LARGE)")
     })
     @PutMapping("/{imageId}")
@@ -65,6 +70,10 @@ public class ImageController {
     }
 
     @Operation(summary = "이미지 삭제", description = "ID를 통해 저장된 이미지를 삭제합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "삭제 성공(true)"),
+            @ApiResponse(responseCode = "404", description = "없는 이미지 (RESOURCE_NOT_FOUND)")
+    })
     @DeleteMapping("/{imageId}")
     public ResponseEntity<Boolean> deleteImage(
             @Parameter(description = "삭제할 이미지 ID", required = true, example = "1")

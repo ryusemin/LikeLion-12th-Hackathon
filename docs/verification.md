@@ -354,7 +354,7 @@ ALTER TABLE t_daily_diet MODIFY user_email VARCHAR(254);
   - 정상 요청 → 200
   - 로그에는 WARN 한 줄씩만 남았다.
 - 프론트 영향: 500 상태를 직접 비교하는 곳은 결제 확인(`api/payment.js`)의 "코드 없는 5xx는 다시 확인 가능" 처리뿐이다. 새 4xx 응답에는 항상 `code`가 있어 이 분기에 해당하지 않는다.
-- 남은 한계: 업로드 크기 초과(`MaxUploadSizeExceededException`)와 응답 형식 협상 실패(406)는 이번 범위에 넣지 않아 여전히 500이다. Swagger의 엔드포인트별 400·405·415 설명은 추가하지 않았다.
+- 남은 한계: 업로드 크기 초과(`MaxUploadSizeExceededException`)는 이번 범위에 넣지 않아 여전히 500이다(#49에서 처리). 응답 형식 협상 실패도 500이라고 적었으나, 응답은 이미 406이었고 서버 오류 로그로 남는 것이 문제였다(#51에서 처리). Swagger의 엔드포인트별 400·405·415 설명은 추가하지 않았다.
 
 ## 업로드 크기 초과의 413 응답 (#49, 2026-12-09)
 
@@ -380,4 +380,32 @@ ALTER TABLE t_daily_diet MODIFY user_email VARCHAR(254);
 - 남은 한계:
   - 20MB를 넘게 남은 요청은 여전히 연결이 끊긴다.
   - 배포에서 nginx 같은 프록시를 앞에 두면 그쪽 본문 제한(`client_max_body_size`, 기본 1MB)이 먼저 적용된다. 현재 백엔드 배포는 프록시 없이 `java -jar`이고 배포가 멈춰 있어 확인하지 않았다.
-  - 406(응답 형식 협상 실패)은 여전히 500이다.
+  - 406(응답 형식 협상 실패)은 여전히 500이라고 적었으나, 응답은 이미 406이었고 서버 오류 로그로 남는 것이 문제였다(#51에서 처리).
+
+## 응답 형식 불일치(406)의 로그와 없는 이미지의 404 (#51·#52, 2026-12-09)
+
+- 문제:
+  - #51: `Accept`에 맞는 응답 형식이 없을 때(`HttpMediaTypeNotAcceptableException`) 응답은 406이었다. 그러나 `@ExceptionHandler(Exception.class)`가 먼저 잡아 "처리되지 않은 예외" ERROR와 스택을 남겼다. 이어 500 JSON을 쓰려다 실패해("Failure in @ExceptionHandler") Spring 기본 처리기가 본문 없는 406으로 끝냈다. 같은 원인으로, JSON을 받지 않는 요청(예: `Accept: image/png`)이 다른 이유로 실패하면 오류 본문을 쓰지 못해 빈 응답이나 Servlet 예외가 됐다.
+  - #52: `ImageServiceImpl.downloadImage`·`updateImage`가 없는 이미지에 `RuntimeException`을 던져 500과 ERROR 로그가 됐다. 공개 API인 `GET /api/image/*`도 해당한다. `deleteImage`는 없는 ID여도 `true`를 돌려줬다.
+- 변경:
+  - `GlobalExceptionHandler`의 모든 오류 응답은 `Content-Type: application/json`으로 고정한다. Content-Type을 정해 두면 Spring이 Accept·`produces`와 맞추지 않고 그대로 쓴다. 그래서 `Accept: image/png`인 요청도 공통 오류 본문을 받는다.
+  - `HttpMediaTypeNotAcceptableException` → 406 `NOT_ACCEPTABLE`(새 `ErrorCode`), WARN 한 줄.
+  - 이미지 조회·수정·삭제에서 없는 ID는 `CustomException(RESOURCE_NOT_FOUND)` → 404. 삭제도 조회·수정과 맞춰 404로 바꿨다(관리자 전용).
+  - 이미지 API Swagger에 404를 추가했다(조회 200·404, 수정 200·404·413, 삭제 200·404).
+  - #47·#49 기록의 "406은 여전히 500" 문장을 실제 동작에 맞게 고쳤다.
+- 테스트(SpringBootTest·MockMvc, 실제 Security 필터 체인, `OutputCaptureExtension`):
+  - `GlobalExceptionHandlerTest`에 2개 추가.
+    - `Accept: image/png`·`application/xml` → 406 JSON, "처리되지 않은 예외"·"Failure in @ExceptionHandler" 없음
+    - `Accept: image/png`로 보낸 요청이 예상 못한 예외로 실패해도 500 JSON 본문을 받음
+  - `ImageNotFoundTest` 3개 추가.
+    - 비로그인 조회(기본·`Accept: image/png`) → 404
+    - 관리자 수정·삭제 → 404
+    - 있는 이미지 조회·삭제는 그대로 200
+  - 수정 전 코드에서 새 테스트 중 4개가 실패했다(406 본문 없음, Servlet 예외, 이미지 500 두 건). 있는 이미지 테스트는 수정 전에도 통과하는 고정 검사다.
+- macOS JDK 17 컨테이너(Docker 소켓 연결, `NIMN_REQUIRE_DOCKER_TESTS=true`): `gradlew test bootJar --rerun` 종료 코드 0, 백엔드 테스트 165개 통과·건너뜀 0.
+- Docker 실제 확인(백엔드 재빌드):
+  - `isExist`에 `Accept: image/png`·`application/xml` → 406 JSON `NOT_ACCEPTABLE`, 로그는 WARN 한 줄씩
+  - 정상 `isExist` → 200
+  - `GET /api/image/999999`(Accept 없음·`image/png`·브라우저 `<img>` 형식) → 모두 404 JSON
+  - `/api-docs`에서 이미지 API 응답 코드 확인
+- 남은 한계: 406에서 JSON 본문을 보내는 것은 클라이언트가 원하지 않는 형식이지만, HTTP 표준은 오류 응답에서 Accept를 무시하는 것을 허용한다. 공통 오류 형식을 유지하려고 이렇게 정했다.
