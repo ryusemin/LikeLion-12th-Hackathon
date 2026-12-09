@@ -28,6 +28,8 @@ public enum ErrorCode {
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "잘못된 요청입니다."),
     // 남의 데이터도 없는 데이터와 같은 응답으로 답해 존재 여부를 드러내지 않는다 (#8).
     RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 데이터를 찾을 수 없습니다."),
+    METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
 
     // 💳 결제 (#12)
     // PG에 없는 결제이거나 다른 주문의 결제다. 남의 결제일 수 있어 환불하지 않는다.

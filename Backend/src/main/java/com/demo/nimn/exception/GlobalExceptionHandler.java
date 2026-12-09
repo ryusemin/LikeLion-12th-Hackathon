@@ -3,9 +3,22 @@ package com.demo.nimn.exception;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestCookieException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -15,16 +28,49 @@ public class GlobalExceptionHandler {
     // 🔥 우리가 만든 에러 처리
     @ExceptionHandler(CustomException.class)
     public ResponseEntity<ErrorResponse> handleCustomException(CustomException e) {
+        return respond(e.getErrorCode());
+    }
 
-        ErrorCode errorCode = e.getErrorCode();
+    // 📥 요청이 잘못된 경우(#47): 파라미터·본문을 읽지 못했거나 형식·검증에 맞지 않는다.
+    // 서버 장애가 아니므로 500이 아니라 400으로 답하고 ERROR 로그로 남기지 않는다.
+    @ExceptionHandler({
+            MissingServletRequestParameterException.class,
+            MissingServletRequestPartException.class,
+            MissingRequestHeaderException.class,
+            MissingRequestCookieException.class,
+            TypeMismatchException.class,
+            HttpMessageNotReadableException.class,
+            MethodArgumentNotValidException.class,
+            HandlerMethodValidationException.class
+    })
+    public ResponseEntity<ErrorResponse> handleBadRequest(Exception e, HttpServletRequest request) {
+        logClientError(e, request);
+        return respond(ErrorCode.INVALID_INPUT);
+    }
 
-        return ResponseEntity
-                .status(errorCode.getStatus())
-                .body(ErrorResponse.builder()
-                        .status(errorCode.getStatus().value())
-                        .message(errorCode.getMessage())
-                        .code(errorCode.name())
-                        .build());
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e,
+                                                                  HttpServletRequest request) {
+        logClientError(e, request);
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(ErrorCode.METHOD_NOT_ALLOWED.getStatus());
+        if (e.getSupportedHttpMethods() != null) {
+            builder.allow(e.getSupportedHttpMethods().toArray(HttpMethod[]::new));
+        }
+        return builder.body(body(ErrorCode.METHOD_NOT_ALLOWED));
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException e,
+                                                                     HttpServletRequest request) {
+        logClientError(e, request);
+        return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    // 없는 경로. 비로그인 요청은 Security 인가에서 먼저 401로 끝나므로 여기에는 로그인한 요청만 온다.
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ResponseEntity<ErrorResponse> handleNotFound(Exception e, HttpServletRequest request) {
+        logClientError(e, request);
+        return respond(ErrorCode.RESOURCE_NOT_FOUND);
     }
 
     // 💥 예상 못한 에러
@@ -42,5 +88,23 @@ public class GlobalExceptionHandler {
                         .message("서버 내부 오류")
                         .code("INTERNAL_SERVER_ERROR")
                         .build());
+    }
+
+    // 클라이언트 오류는 예외 종류만 WARN 한 줄로 남긴다.
+    // 예외 메시지에는 요청 본문 일부(JSON 파싱 오류)나 파라미터 값이 들어갈 수 있어 남기지 않는다.
+    private void logClientError(Exception e, HttpServletRequest request) {
+        log.warn("잘못된 요청: {} {} ({})", request.getMethod(), request.getRequestURI(), e.getClass().getSimpleName());
+    }
+
+    private static ResponseEntity<ErrorResponse> respond(ErrorCode errorCode) {
+        return ResponseEntity.status(errorCode.getStatus()).body(body(errorCode));
+    }
+
+    private static ErrorResponse body(ErrorCode errorCode) {
+        return ErrorResponse.builder()
+                .status(errorCode.getStatus().value())
+                .message(errorCode.getMessage())
+                .code(errorCode.name())
+                .build();
     }
 }

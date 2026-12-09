@@ -335,3 +335,23 @@ ALTER TABLE t_daily_diet MODIFY user_email VARCHAR(254);
 - macOS JDK 17 컨테이너(Docker 소켓 연결, `NIMN_REQUIRE_DOCKER_TESTS=true`): `gradlew test bootJar --rerun` 종료 코드 0, 백엔드 테스트 150개 통과·건너뜀 0.
 - Docker 실제 확인(백엔드 재빌드): Mailpit을 잠시 멈추고 `POST /api/email/send?token=…`을 보내 500을 받았다. 로그에 `처리되지 않은 예외: POST /api/email/send`, `MailSendException`(mailpit:1025 연결 실패), `MailService.sendCode`부터의 스택이 남았고, 쿼리 값과 이메일은 없었다. 확인 후 Mailpit을 다시 켰다.
 - 발견한 기존 문제(이번 범위 밖): Spring이 클라이언트 오류로 던지는 예외도 이 처리기로 들어와 500이 된다. 예: 필수 파라미터 없는 `GET /api/users/isExist`, 본문 없는 `POST /api/email/send`. 이번 수정 뒤에는 이 요청들도 ERROR 로그로 남는다. 4xx로 바꾸는 것은 응답 동작 변경이라 별도로 다룬다.
+
+## 잘못된 요청의 4xx 응답 (#47, 2026-12-09)
+
+- 문제: `GlobalExceptionHandler`의 `@ExceptionHandler(Exception.class)`가 Spring MVC의 클라이언트 오류 예외까지 잡아 500으로 응답했다. #39 이후에는 이 요청들이 ERROR 로그와 스택으로 남아 실제 장애 로그와 섞였다.
+- 변경: 아래 예외를 4xx와 기존 `ErrorResponse` 형식으로 응답한다. 로그는 WARN 한 줄(`잘못된 요청: {메서드} {경로} ({예외 종류})`)로 남긴다. 예외 메시지에는 요청 본문 일부나 파라미터 값이 들어갈 수 있어 남기지 않는다.
+  - 400 `INVALID_INPUT`: 필수 파라미터·파트·헤더·쿠키 누락, 타입 변환 실패, 본문 읽기 실패(본문 없음·JSON 오류), `@Valid` 검증 실패
+  - 405 `METHOD_NOT_ALLOWED`: `Allow` 헤더 포함
+  - 415 `UNSUPPORTED_MEDIA_TYPE`
+  - 404 `RESOURCE_NOT_FOUND`: 없는 경로. 비로그인 요청은 인가 규칙이 먼저 적용되어 그대로 401이다.
+  - `ErrorCode`에 `METHOD_NOT_ALLOWED`·`UNSUPPORTED_MEDIA_TYPE`을 추가했다. 예상 못한 예외(500, ERROR 로그)와 `CustomException` 처리는 그대로다.
+- 테스트: `GlobalExceptionHandlerLoggingTest`를 `GlobalExceptionHandlerTest`로 이름을 바꾸고 7개를 추가했다(SpringBootTest·MockMvc, 실제 Security 필터 체인). 파라미터 누락, 본문 없음·깨진 JSON, `text/plain` 본문, 경로 변수 타입 오류, 지원하지 않는 메서드, 로그인 후 없는 경로, 비로그인 없는 경로를 확인한다. 각 요청이 4xx 응답과 공통 형식을 받고 "처리되지 않은 예외" 로그가 없는지 본다. 비로그인 없는 경로(401)를 뺀 6개는 수정 전 코드에서 모두 500으로 실패했다.
+- macOS JDK 17 컨테이너(Docker 소켓 연결, `NIMN_REQUIRE_DOCKER_TESTS=true`): `gradlew test bootJar --rerun` 종료 코드 0, 백엔드 테스트 157개 통과·건너뜀 0.
+- Docker 실제 확인(백엔드 재빌드):
+  - 파라미터 없는 `GET /api/users/isExist`, 본문 없는·깨진 `POST /api/email/send` → 400 `INVALID_INPUT`
+  - `text/plain` 본문 → 415
+  - 비로그인 없는 경로 → 401
+  - 정상 요청 → 200
+  - 로그에는 WARN 한 줄씩만 남았다.
+- 프론트 영향: 500 상태를 직접 비교하는 곳은 결제 확인(`api/payment.js`)의 "코드 없는 5xx는 다시 확인 가능" 처리뿐이다. 새 4xx 응답에는 항상 `code`가 있어 이 분기에 해당하지 않는다.
+- 남은 한계: 업로드 크기 초과(`MaxUploadSizeExceededException`)와 응답 형식 협상 실패(406)는 이번 범위에 넣지 않아 여전히 500이다. Swagger의 엔드포인트별 400·405·415 설명은 추가하지 않았다.
