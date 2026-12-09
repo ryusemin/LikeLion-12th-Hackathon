@@ -13,7 +13,7 @@
 | Gradle | Wrapper 8.14 | `Backend/gradle/wrapper/gradle-wrapper.properties` |
 | Node.js | 24.x LTS의 최신 패치 | `Frontend/.nvmrc` |
 | npm | 11.x | `Frontend/package.json`의 engines |
-| 로컬 DB·캐시 | MySQL·Redis | `Backend/compose.yml` |
+| 로컬 DB·캐시 | MySQL 8.4·Redis 7.4 | 루트 `compose.yaml` |
 
 Node 18·23·26으로 나뉘어 있던 실행 기준을 Node 24 LTS로 정리했다. 지원 상태는 [Node.js 공식 릴리스 안내](https://nodejs.org/en/about/previous-releases)를 참고한다. CI도 `.nvmrc`를 읽는다. 메이저 버전을 고정하되 보안 패치를 받을 수 있게 패치 버전은 고정하지 않는다.
 
@@ -97,34 +97,42 @@ $localEnvText = $localEnvText.Replace('JWT_SECRET=REPLACE_WITH_BASE64_32_BYTE_RA
 | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | 로컬은 `dev`; dev·prod 모두 같은 접근 규칙(공개·회원·관리자, #7)을 사용 |
 | `DATABASE_USERNAME`, `DATABASE_PASSWORD` | 기존 Compose의 로컬 데모 계정; 운영용 자격증명이 아님 |
-| `spring.datasource.url` | 기존 기본 DB와 구분한 `nimn_local` 사용 |
-| `spring.data.redis.host`, `spring.data.redis.port` | 로컬 Redis 위치 |
+| `DATABASE_USERNAME`, `DATABASE_PASSWORD` | 루트 Compose MySQL 계정 `nimn`. 비밀번호는 루트 `.env`의 `DOCKER_MYSQL_PASSWORD` |
+| `spring.datasource.url` | 루트 Compose MySQL `127.0.0.1:3307/nimn_docker`(Docker 백엔드와 같은 DB) |
+| `spring.data.redis.host`, `spring.data.redis.port` | 루트 Compose Redis `127.0.0.1:6380` |
 | `JWT_SECRET` | HS256 서명을 위한 32바이트 이상 난수의 Base64 값 |
 | `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_IMAGE_MODEL` | AI 클라이언트 초기화용 더미값 |
 | `OPENAI_CHAT_URL`, `OPENAI_IMAGE_URL` | 로컬 대체 서버 주소; 서버는 별도로 준비해야 함 |
 | `import_apiKey`, `import_secretKey` | 결제 클라이언트 초기화용 더미값; 기존 대소문자 유지 |
 | `GOOGLE_EMAIL`, `GOOGLE_APP_PASSWORD` | 메일 설정용 더미값 |
-| `spring.mail.*` | 로컬 SMTP `127.0.0.1:1025`, 인증·STARTTLS 비활성화 |
+| `spring.mail.*` | 루트 Compose Mailpit SMTP `127.0.0.1:1025`, 인증·STARTTLS 비활성화 |
 
-예제의 외부 연동값은 실제 서비스를 사용할 수 있는 값이 아니다. SMTP·AI 대체 서버는 자동 실행되지 않으며, 결제 SDK의 호출 대상도 로컬로 변경되지 않는다. 실제 메일·AI·결제 동작을 확인하려면 다음 단계에서 호출 대체 또는 명시적인 테스트 환경을 준비한다.
+예제의 외부 연동값은 실제 서비스를 사용할 수 있는 값이 아니다. 메일은 Mailpit이 받아 두지만 AI 대체 서버는 자동 실행되지 않으며, 결제 SDK의 호출 대상도 로컬로 변경되지 않는다. 실제 메일·AI·결제 동작을 확인하려면 다음 단계에서 호출 대체 또는 명시적인 테스트 환경을 준비한다.
 
 `nimn.env.example`은 현재 실제 `nimn.env`의 필수 변수 이름 13개를 모두 포함하며, 실제 비밀값은 복사하지 않는다. 파일 이름이 `.env`가 아닌 `nimn.env`인 것은 `spring.config.import`가 이 이름을 읽도록 설정돼 있기 때문이다. 개인 설정 파일은 그대로 보존하고 예제만 공유한다. 배포에서는 `SPRING_PROFILES_ACTIVE=prod`와 배포 환경의 DB·Redis·JWT·외부 연동 설정을 사용한다.
 
 ## 3. 로컬 MySQL·Redis
 
-Docker Desktop의 엔진이 실행 중이어야 한다. `compose.yml`은 MySQL 3306, Redis 6379를 사용한다. 기존 서비스가 해당 포트를 사용 중이면 종료·삭제로 우회하지 말고 사용할 인프라와 연결 설정을 먼저 정한다.
+백엔드를 PC에서 직접 실행(`bootRun`, IDE 디버거)할 때도 DB·Redis·메일함은 루트 `compose.yaml`에서 필요한 서비스만 골라 띄운다. Docker Desktop의 엔진이 실행 중이어야 하고, 루트 `.env`가 없으면 [Docker 로컬 개발 안내](docker-development.md)의 초기화 스크립트를 먼저 실행한다.
 
 ```powershell
-# 작업 위치: Backend / Windows PowerShell
-docker compose up -d
+# 작업 위치: 저장소 루트 / Windows PowerShell
+docker compose up -d mysql redis mailpit
 docker compose ps
 ```
 
-MySQL이 접속 가능한 상태인지 확인한 뒤 백엔드를 실행한다. 예제 비밀번호는 기존 Compose의 신규 컨테이너 기준이며, 기존 DB를 재사용한다면 해당 로컬 계정에 맞춰 `nimn.env`를 수정한다.
+| 서비스 | PC에서 접속 | 비고 |
+| --- | --- | --- |
+| MySQL 8.4 | `127.0.0.1:3307`, DB `nimn_docker`, 사용자 `nimn` | 비밀번호는 루트 `.env`의 `DOCKER_MYSQL_PASSWORD` |
+| Redis 7.4 | `127.0.0.1:6380` | 비밀번호 없음. 이 PC에서만 접속 가능 |
+| Mailpit | SMTP `127.0.0.1:1025`, 화면 http://127.0.0.1:8025 | 메일을 밖으로 보내지 않음 |
 
+- PC 포트는 PC에 따로 설치·실행한 MySQL(3306)·Redis(6379)와 겹치지 않도록 3307·6380을 쓴다. 모든 포트는 `127.0.0.1`에만 열려 같은 네트워크의 다른 기기에서 접속할 수 없다.
+- Docker 백엔드(`docker compose up -d`로 전체 실행)와 같은 DB를 쓰므로 두 방식에서 데이터가 이어진다. 전체를 띄워 둔 상태에서 PC 백엔드를 실행하려면 8080 포트가 겹치므로 `docker compose stop backend`로 Docker 백엔드만 멈춘다.
+- 백엔드 코드를 고치지 않고 API만 필요하면 `docker compose up -d backend`로 백엔드까지 Docker로 띄워도 된다(MySQL·Redis·Mailpit이 함께 뜬다).
 - 현재 JPA의 `ddl-auto=update`는 연결한 DB 스키마를 변경할 수 있다. 전용 로컬 DB를 사용한다.
-- Compose에는 DB·Redis 이미지 버전과 명시적 데이터 볼륨이 고정되어 있지 않다. 컨테이너 재생성 후의 데이터 보존을 보장하는 구성으로 간주하지 않는다.
 - 필요할 때 `docker compose stop`으로 중지한다. 이 안내에서는 컨테이너나 볼륨 삭제를 수행하지 않는다.
+- 이전에는 `Backend/compose.yml`(MySQL 3306·Redis 6379, DB `nimn_local`)을 썼다. 이미지 버전이 고정되지 않고 데이터 볼륨이 없었으며 포트가 모든 네트워크 주소에 열려 있어 삭제했다(#54). 그 컨테이너에 남은 데이터가 필요하면 컨테이너를 지우기 전에 `mysqldump`로 내보내 새 DB에 넣는다.
 - 스케줄러는 앱 실행 중 활성화된다. 빈 DB의 식단 생성·알림 작업까지 정상 동작이 검증된 상태는 아니다.
 
 ### 기존 DB에 결제 정합성 변경 반영 (#12)

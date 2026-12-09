@@ -46,7 +46,6 @@ AGENTS.md는 공통 작업 규칙, Skill은 검증 작업에 사용하는 절차
 | 자료 | 역할 |
 | --- | --- |
 | [루트 compose.yaml](../compose.yaml) | 프론트·백엔드·MySQL·Redis를 함께 실행하는 기본 로컬 Docker 구성 |
-| [Backend/compose.yml](../Backend/compose.yml) | MySQL·Redis만 실행하는 이전 구성. 루트 Compose와 포트·용도를 구별 |
 | [백엔드 Dockerfile.dev](../Backend/Dockerfile.dev)·[프론트 Dockerfile.dev](../Frontend/Dockerfile.dev) | 각 개발용 Docker 이미지의 생성 절차 |
 | [백엔드 .dockerignore](../Backend/.dockerignore)·[프론트 .dockerignore](../Frontend/.dockerignore) | Docker 빌드에 전달할 파일의 범위 지정 |
 | [루트 .env.example](../.env.example) | Docker용 환경변수 작성 예시. 실제 로컬 값은 루트 `.env`에 보관 |
