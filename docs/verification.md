@@ -432,5 +432,5 @@ ALTER TABLE t_daily_diet MODIFY user_email VARCHAR(254);
   - 확인 후 임시 계정·Redis 키·메일을 지우고 PC 백엔드를 멈췄다.
   - 다시 `docker compose up -d`로 전체를 띄워 5개 서비스 healthy, 백엔드 API 200, 프론트 200을 확인했다.
   - Mailpit SMTP는 `127.0.0.1:1025`에서만 열리고 이 PC의 LAN 주소에서는 닫혀 있었다.
-- 발견한 기존 문제(이번 범위 밖): `Backend/gradlew`가 Git에 실행 권한 없이(100644) 저장돼 있어 macOS·Linux에서 문서의 `./gradlew` 명령이 `permission denied`로 실패한다. 이번 확인은 `bash ./gradlew`로 했다.
+- 함께 고친 문제: `Backend/gradlew`가 Git에 실행 권한 없이(100644) 저장돼 있어, macOS·Linux에서 문서의 `./gradlew bootRun`이 `permission denied`로 실패했다(위 실제 확인은 `bash ./gradlew`로 했다). CI·배포 워크플로는 `chmod +x` 또는 `bash`로 실행해 드러나지 않았다. Git 권한을 100755로 바꾸고, macOS에서 `./gradlew --version`이 바로 실행되는 것(Gradle 8.14)을 확인했다. 다른 `.sh` 스크립트는 이미 실행 권한이 있다.
 - 남은 한계: Windows PowerShell 경로는 실행하지 않았다(명령은 같은 Compose 서비스 지정 방식).
