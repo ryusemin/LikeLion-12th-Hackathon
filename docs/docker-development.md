@@ -28,9 +28,9 @@ docker compose up -d --build --wait --wait-timeout 240
 | 백엔드 Swagger | http://127.0.0.1:8080/docs | backend:8080 |
 | MySQL | 127.0.0.1:3307, DB `nimn_docker`, 사용자 `nimn` | mysql:3306 |
 | Redis | 127.0.0.1:6380 | redis:6379 |
-| 로컬 메일함(Mailpit) | http://127.0.0.1:8025 | mailpit:1025(SMTP) |
+| 로컬 메일함(Mailpit) | http://127.0.0.1:8025, SMTP 127.0.0.1:1025 | mailpit:1025(SMTP) |
 
-기존 Windows MySQL(3306) 및 이전 Redis(6379)와 별개다. 기존 데이터를 옮기거나 삭제하지 않는다. 브라우저는 Compose 서비스명을 해석하지 못하므로 프론트의 API 주소는 `127.0.0.1:8080`을 유지한다. 백엔드에서만 DB·Redis 서비스명을 사용한다.
+PC에 따로 설치·실행한 MySQL(3306)·Redis(6379)와 겹치지 않는 포트다. 백엔드만 PC에서 실행할 때도 이 구성의 MySQL·Redis·Mailpit을 쓴다([로컬 개발 환경](development.md) 3절). 기존 데이터를 옮기거나 삭제하지 않는다. 브라우저는 Compose 서비스명을 해석하지 못하므로 프론트의 API 주소는 `127.0.0.1:8080`을 유지한다. 백엔드에서만 DB·Redis 서비스명을 사용한다.
 
 ## 로컬 메일함
 

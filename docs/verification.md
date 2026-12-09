@@ -409,3 +409,28 @@ ALTER TABLE t_daily_diet MODIFY user_email VARCHAR(254);
   - `GET /api/image/999999`(Accept 없음·`image/png`·브라우저 `<img>` 형식) → 모두 404 JSON
   - `/api-docs`에서 이미지 API 응답 코드 확인
 - 남은 한계: 406에서 JSON 본문을 보내는 것은 클라이언트가 원하지 않는 형식이지만, HTTP 표준은 오류 응답에서 Accept를 무시하는 것을 허용한다. 공통 오류 형식을 유지하려고 이렇게 정했다.
+
+## 이전 로컬 Docker 구성 정리 (#54, 2026-12-09)
+
+- 문제: 로컬 Docker 구성이 둘이었다. 루트 `compose.yaml`(프론트·백엔드·MySQL·Redis·Mailpit)과 이전 구성 `Backend/compose.yml`(MySQL·Redis만, 백엔드는 PC에서 `bootRun`)이다. 이전 구성에는 다음 문제가 있었다.
+  - 이미지 버전이 고정되지 않았다.
+  - 데이터 볼륨이 없었다.
+  - MySQL(root, 저장소에 적힌 데모 비밀번호)과 비밀번호 없는 Redis가 `0.0.0.0:3306`·`6379`에 열려, 같은 네트워크의 다른 기기에서 접속할 수 있었다.
+  - `nimn.env.example`과 `docs/development.md`는 여전히 이 구성을 가리켰다.
+- 변경:
+  - `Backend/compose.yml`을 삭제했다.
+  - 백엔드만 PC에서 실행할 때도 루트에서 `docker compose up -d mysql redis mailpit`으로 필요한 서비스만 띄운다.
+  - `nimn.env.example`은 루트 구성을 가리킨다: `127.0.0.1:3307/nimn_docker`, 사용자 `nimn`, 비밀번호는 루트 `.env`의 `DOCKER_MYSQL_PASSWORD`, Redis 6380, SMTP 1025. Docker 백엔드와 같은 DB라 데이터가 이어진다.
+  - PC 백엔드가 메일을 보낼 수 있게 Mailpit SMTP를 `127.0.0.1:1025`에 열었다.
+  - `docs/development.md`(실행 기준·환경변수 표, 3절), `docs/docker-development.md`, `docs/README.md`, `Backend/AGENTS.md`를 고쳤다.
+  - `application.properties`의 기본 DB 주소(`localhost:3306/nimn`)는 배포(EC2에서 같은 서버의 MySQL·Redis 사용)가 기대는 값이라 바꾸지 않았다.
+- 실제 확인(macOS, 로컬 JDK 21로 Gradle 툴체인 JDK 17 실행):
+  - `docker compose config` 통과.
+  - Docker 백엔드만 멈추고 PC에서 `bash ./gradlew bootRun` 실행. 개인 `nimn.env`는 건드리지 않았다. 대신 `nimn.env.example`에 루트 `.env` 비밀번호와 임시 JWT 키만 채운 임시 파일을 `SPRING_CONFIG_IMPORT`로 읽혔고, 확인 후 지웠다.
+  - 이메일 인증번호 발송 200(Mailpit에 도착), 인증·가입 201, 로그인 200(Access Token 발급), `isExist` true.
+  - 가입한 회원이 Docker MySQL `nimn_docker`에, 세션 키가 Docker Redis(6380)에 저장된 것을 확인했다.
+  - 확인 후 임시 계정·Redis 키·메일을 지우고 PC 백엔드를 멈췄다.
+  - 다시 `docker compose up -d`로 전체를 띄워 5개 서비스 healthy, 백엔드 API 200, 프론트 200을 확인했다.
+  - Mailpit SMTP는 `127.0.0.1:1025`에서만 열리고 이 PC의 LAN 주소에서는 닫혀 있었다.
+- 함께 고친 문제: `Backend/gradlew`가 Git에 실행 권한 없이(100644) 저장돼 있어, macOS·Linux에서 문서의 `./gradlew bootRun`이 `permission denied`로 실패했다(위 실제 확인은 `bash ./gradlew`로 했다). CI·배포 워크플로는 `chmod +x` 또는 `bash`로 실행해 드러나지 않았다. Git 권한을 100755로 바꾸고, macOS에서 `./gradlew --version`이 바로 실행되는 것(Gradle 8.14)을 확인했다. 다른 `.sh` 스크립트는 이미 실행 권한이 있다.
+- 남은 한계: Windows PowerShell 경로는 실행하지 않았다(명령은 같은 Compose 서비스 지정 방식).

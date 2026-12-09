@@ -41,6 +41,8 @@ services:
       TZ: Asia/Seoul
     ports:
       - "127.0.0.1:8025:8025"
+      # PC에서 직접 실행한 백엔드(bootRun)가 메일을 보낼 SMTP 포트입니다. 이 PC에서만 접속할 수 있습니다.
+      - "127.0.0.1:1025:1025"
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
       interval: 5s
